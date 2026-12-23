@@ -75,15 +75,15 @@ def template(kind):
              dependent(name, 'zum.error', 'ZUM: last check error', '$.error', 'TEXT', history='30d')]
     t = '/' + name + '/'
     triggers = [
-        trigger(name, 'regular', 'last(%szum.regular)>0' % t, 'Regular updates available on {HOST.NAME}',
+        trigger(name, 'regular', 'last(%szum.regular)>0' % t, 'Regular updates to install',
                 'INFO', 'Packages waiting to be installed (regular). See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
-                event_name='Regular updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
-        trigger(name, 'security', 'last(%szum.security)>0' % t, 'Security updates available on {HOST.NAME}',
+                event_name='Regular updates to install {ITEM.LASTVALUE1}'),
+        trigger(name, 'security', 'last(%szum.security)>0' % t, 'Security updates to install',
                 'WARNING', 'Security updates waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
-                event_name='Security updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
-        trigger(name, 'kernel', 'last(%szum.kernel)>0' % t, 'Kernel update available on {HOST.NAME}',
+                event_name='Security updates to install {ITEM.LASTVALUE1}'),
+        trigger(name, 'kernel', 'last(%szum.kernel)>0' % t, 'Kernel updates to install',
                 'AVERAGE', 'A new kernel is waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
-                event_name='Kernel updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
+                event_name='Kernel updates to install {ITEM.LASTVALUE1}'),
         trigger(name, 'reboot', 'last(%szum.reboot)=1' % t, 'Reboot required',
                 'HIGH', 'The package system asks for a reboot (/run/reboot-required, needs-restarting) or a newer '
                 'kernel than the running one is installed.', 'Reason: {ITEM.LASTVALUE2}'),

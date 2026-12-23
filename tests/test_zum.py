@@ -529,7 +529,7 @@ class Templates(unittest.TestCase):
             self.assertFalse([trig for trig in data['triggers'] if 'ZUM:' in trig['name'] + trig.get('event_name', '')],
                              'no "ZUM:" prefix in trigger names')
             for group in ('regular', 'security', 'kernel'):
-                self.assertEqual(names[group], '%s updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install' % group.capitalize())
+                self.assertEqual(names[group], '%s updates to install {ITEM.LASTVALUE1}' % group.capitalize())
             for trig in data['triggers']:
                 for ref in re.findall(r'/([^/]+)/([a-z_.]+)\)', trig['expression']):
                     self.assertEqual(ref[0], 'zum-' + kind)

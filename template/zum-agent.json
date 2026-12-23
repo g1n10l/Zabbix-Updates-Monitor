@@ -12,10 +12,10 @@
         "uuid": "433140bbc0714879bbd6bfaf6d12b947",
         "template": "zum-agent",
         "name": "Zabbix Updates Monitor (Zabbix agent)",
-        "description": "Pending package updates reported by zum 0.1.0-11. The Zabbix agent reads the state (zum set communication zabbix-agent, UserParameter zum.raw). Do not link zum-agent and zum-trap to the same host.",
+        "description": "Pending package updates reported by zum 0.1.0-12. The Zabbix agent reads the state (zum set communication zabbix-agent, UserParameter zum.raw). Do not link zum-agent and zum-trap to the same host.",
         "vendor": {
           "name": "G1n10L",
-          "version": "0.1.0-11"
+          "version": "0.1.0-12"
         },
         "groups": [
           {
@@ -339,12 +339,12 @@
         "macros": [
           {
             "macro": "{$ZUM.VERSION}",
-            "value": "0.1.0-11",
+            "value": "0.1.0-12",
             "description": "zum version of this template."
           },
           {
             "macro": "{$ZUM.VERSION.CODE}",
-            "value": "10011",
+            "value": "10012",
             "description": "Numeric zum version of this template; compared with zum.version.code of the host."
           },
           {
@@ -403,7 +403,7 @@
       {
         "uuid": "dc1ae5daab574423aeadbd4e41afa56f",
         "expression": "last(/zum-agent/zum.regular)>0",
-        "name": "Regular updates available on {HOST.NAME}",
+        "name": "Regular updates to install",
         "priority": "INFO",
         "description": "Packages waiting to be installed (regular). See: zum status.",
         "tags": [
@@ -417,12 +417,12 @@
           }
         ],
         "opdata": "Packages: {ITEM.LASTVALUE1}",
-        "event_name": "Regular updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
+        "event_name": "Regular updates to install {ITEM.LASTVALUE1}"
       },
       {
         "uuid": "959ca91fbefe439ea3b046f8a1f4ff0a",
         "expression": "last(/zum-agent/zum.security)>0",
-        "name": "Security updates available on {HOST.NAME}",
+        "name": "Security updates to install",
         "priority": "WARNING",
         "description": "Security updates waiting to be installed. See: zum status.",
         "tags": [
@@ -436,12 +436,12 @@
           }
         ],
         "opdata": "Packages: {ITEM.LASTVALUE1}",
-        "event_name": "Security updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
+        "event_name": "Security updates to install {ITEM.LASTVALUE1}"
       },
       {
         "uuid": "579c60cde9b84fd5bdc467ee04c879dc",
         "expression": "last(/zum-agent/zum.kernel)>0",
-        "name": "Kernel update available on {HOST.NAME}",
+        "name": "Kernel updates to install",
         "priority": "AVERAGE",
         "description": "A new kernel is waiting to be installed. See: zum status.",
         "tags": [
@@ -455,7 +455,7 @@
           }
         ],
         "opdata": "Packages: {ITEM.LASTVALUE1}",
-        "event_name": "Kernel updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
+        "event_name": "Kernel updates to install {ITEM.LASTVALUE1}"
       },
       {
         "uuid": "04268a3cd83e4cd9b365bb2cb40fde3d",
