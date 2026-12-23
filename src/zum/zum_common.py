@@ -26,8 +26,6 @@ PACKAGE_DB = {'deb': (Path('/var/lib/dpkg/status'),),
               'rpm': (Path('/var/lib/rpm/rpmdb.sqlite'), Path('/var/lib/rpm/Packages'))}
 CLI = '/usr/bin/zum'
 
-# zum (no graphical mode, for automation such as Ansible) or zum-gui (with zum -gui).
-VARIANT = 'zum-gui' if (Path(__file__).resolve().parent / 'zum_tui.py').exists() else 'zum'
 COMMUNICATIONS = ('agent', 'trap')
 DEFAULT_PORTS = {'agent': 10050, 'trap': 10051}
 # Updates status interval -> seconds; zum.service runs the checks.
@@ -168,7 +166,7 @@ def effective(config):
 def save_config(config, path=None):
     path = Path(path or CONFIG)
     lines = ['# Zabbix Updates Monitor (zum) configuration.',
-             '# Change it with "zum set ..." or "zum -gui"; package upgrades keep this file.']
+             '# Change it with "zum set ..." or "zum setup"; package upgrades keep this file.']
     for key in KEYS:
         lines.append('%s=%s' % (key, config.get(key, DEFAULTS[key])))
     atomic_write(path, '\n'.join(lines) + '\n', 0o644)

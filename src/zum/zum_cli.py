@@ -8,7 +8,8 @@ import zum_common as common
 USAGE = """Usage: zum COMMAND
 
 Configuration:
-@GUI@  zum set communication zabbix-agent|trap    how the state reaches Zabbix
+  zum setup                                  configuration form (like nmtui)
+  zum set communication zabbix-agent|trap    how the state reaches Zabbix
   zum set hostname [NAME]                    host name in Zabbix (none: /etc/hostname)
   zum set ip ADDRESS                         Zabbix server IPv4 address
   zum set port [PORT]                        port (none: 10050 agent / 10051 trap)
@@ -30,8 +31,6 @@ Service (checks on the interval, logs in the journal):
   journalctl -u zum               the whole log
 """
 
-GUI_LINE = '  zum -gui                                   configuration form (like nmtui)\n'
-USAGE = USAGE.replace('@GUI@', GUI_LINE if common.VARIANT == 'zum-gui' else '')
 COLORS = {'regular': '94', 'security': '93', 'kernel': '38;5;208', 'reboot': '91', 'ok': '92', 'dim': '2'}
 TITLES = {'regular': 'Regular updates', 'security': 'Security updates', 'kernel': 'Kernel updates'}
 
@@ -154,12 +153,10 @@ def cmd_auto_upgrade(enable, args):
     print('ZUM auto update: ' + ('on, every %dh' % common.AUTO_UPGRADE_HOURS if enable else 'off'))
 
 
-def cmd_gui():
-    if common.VARIANT != 'zum-gui':
-        raise common.ZumError('the graphical mode is in the zum-gui package; zum is configured with "zum set ..."')
+def cmd_setup():
     require_root()
     if not sys.stdin.isatty() or not sys.stdout.isatty():
-        raise common.ZumError('zum -gui needs a terminal')
+        raise common.ZumError('zum setup needs a terminal')
     import zum_tui
     old = common.load_config()
     form = dict(common.effective(old))
@@ -203,7 +200,7 @@ def github_line():
 def cmd_status(args):
     cached = '--cached' in args
     config = common.effective(common.load_config())
-    print('%s (%s) %s - %s' % (common.NAME, common.VARIANT, common.VERSION, github_line()))
+    print('%s (zum) %s - %s' % (common.NAME, common.VERSION, github_line()))
     if os.geteuid() == 0 and not cached:
         print('Checking pending updates ...', flush=True)
         state = run_check()
@@ -252,7 +249,7 @@ def cmd_status(args):
 
 
 def cmd_version():
-    print('%s (%s) %s' % (common.NAME, common.VARIANT, common.VERSION))
+    print('%s (zum) %s' % (common.NAME, common.VERSION))
     print(github_line())
     return 0
 
@@ -314,8 +311,8 @@ def main(argv):
             print(USAGE, end='')
             return 0 if argv else 2
         command, args = argv[0].lower(), argv[1:]
-        if command in ('-gui', '--gui', 'gui'):
-            return cmd_gui()
+        if command == 'setup':
+            return cmd_setup()
         if command == 'set':
             cmd_set(args)
             return 0

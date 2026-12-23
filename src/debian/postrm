@@ -1,7 +1,5 @@
 #!/bin/sh
 set -e
-# Switching to the other variant (zum <-> zum-gui): it keeps the configuration.
-[ ! -e /usr/share/zum/variant-@OTHER@ ] || exit 0
 case "$1" in
     remove|purge)
         rm -rf /run/zum

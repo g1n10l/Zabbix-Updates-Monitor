@@ -432,6 +432,25 @@ class Upgrade(unittest.TestCase):
         self.assertGreater(zum_upgrade.parse_version('v0.1.0-2'), zum_upgrade.parse_version('0.1.0-1'))
         self.assertRaises(common.ZumError, zum_upgrade.parse_version, 'latest')
 
+    def test_404_messages(self):
+        def no_release(url, binary=False, timeout=15):
+            if url.endswith('/releases/latest'):
+                raise zum_upgrade.GitHubHTTPError(404)
+            return b'{}'
+        with mock.patch.object(zum_upgrade, 'fetch', side_effect=no_release):
+            with self.assertRaises(common.ZumError) as error:
+                zum_upgrade.latest()
+        self.assertIn('No zum release published on GitHub yet', str(error.exception))
+        self.assertNotIn('token', str(error.exception))
+
+        def private(url, binary=False, timeout=15):
+            raise zum_upgrade.GitHubHTTPError(404)
+        with mock.patch.object(zum_upgrade, 'fetch', side_effect=private):
+            with self.assertRaises(common.ZumError) as error:
+                zum_upgrade.latest()
+        self.assertIn('not accessible', str(error.exception))
+        self.assertIn('github-token', str(error.exception))
+
     def test_checksum_mismatch(self):
         api = zum_upgrade.API
         release = {'tag_name': 'v9.0.0-1', 'assets': [{'name': 'zum.deb', 'url': api + '/releases/assets/1'},
@@ -444,8 +463,7 @@ class Upgrade(unittest.TestCase):
                 return ('0' * 64 + '  zum.deb\n').encode()
             return b'package'
         with mock.patch.object(zum_upgrade, 'fetch', side_effect=fetch), \
-                mock.patch.object(common, 'package_kind', return_value='deb'), \
-                mock.patch.object(common, 'VARIANT', 'zum'):
+                mock.patch.object(common, 'package_kind', return_value='deb'):
             with self.assertRaises(common.ZumError) as error:
                 zum_upgrade.upgrade()
         self.assertIn('Checksum mismatch', str(error.exception))
@@ -484,7 +502,7 @@ class Templates(unittest.TestCase):
 
 
 class Packages(unittest.TestCase):
-    """zum: no graphical mode (automation, e.g. Ansible); zum-gui: with zum -gui."""
+    """One package, zum (zum.deb / zum.rpm), with the zum setup form."""
 
     @staticmethod
     def deb_members(path):
@@ -500,65 +518,51 @@ class Packages(unittest.TestCase):
         scripts = {m.name[2:]: control.extractfile(m).read().decode() for m in control.getmembers() if m.isfile()}
         return scripts, {m.name[2:]: payload.extractfile(m).read() for m in payload.getmembers() if m.isfile()}
 
-    def test_variants(self):
+    def test_packages(self):
         import runpy
         import shutil
         import subprocess
         build = runpy.run_path(str(ROOT / 'build' / 'build.py'))
         out = Path(tempfile.mkdtemp(prefix='zum-out-'))
         build['build_deb'].__globals__['OUT'] = out
-        (cli, cli_files), (gui, gui_files) = (self.deb_members(build['build_deb'](v)) for v in ('zum', 'zum-gui'))
-        self.assertNotIn('usr/lib/zum/zum_tui.py', cli_files)
-        self.assertIn('usr/lib/zum/zum_tui.py', gui_files)
-        self.assertIn('usr/share/zum/variant-zum', cli_files)
-        self.assertIn('usr/share/zum/variant-zum-gui', gui_files)
-        self.assertEqual(set(cli_files) | {'usr/lib/zum/zum_tui.py', 'usr/share/zum/variant-zum-gui'},
-                         set(gui_files) | {'usr/share/zum/variant-zum'})
-        self.assertIn('Package: zum\n', cli['control'])
-        self.assertIn('Package: zum-gui\n', gui['control'])
-        self.assertIn('Conflicts: zum-gui\nReplaces: zum-gui\n', cli['control'])
-        self.assertIn('Conflicts: zum\nReplaces: zum\n', gui['control'])
-        self.assertNotIn('-gui', cli['postinst'])
-        self.assertIn('/usr/bin/zum -gui </dev/tty', gui['postinst'])
-        self.assertIn('if [ -z "$2" ]; then', gui['postinst'], 'form only at the first installation')
-        for scripts in (cli, gui):
-            self.assertIn('systemctl enable --now zum.service', scripts['postinst'])
-            self.assertIn('systemctl try-restart zum.service', scripts['postinst'])
-            self.assertIn('systemctl disable --now zum.service', scripts['prerm'])
-        self.assertIn('usr/lib/systemd/system/zum.service', cli_files)
-        self.assertIn('variant-zum-gui ] || exit 0', cli['postrm'])
-        for scripts in (cli, gui):
-            self.assertNotIn('@', scripts['postinst'] + scripts['postrm'] + scripts['prerm'])
-            for name in ('postinst', 'prerm', 'postrm'):
-                subprocess.run(['sh', '-n'], input=scripts[name].encode(), check=True)
+        scripts, files = self.deb_members(build['build_deb']())
+        self.assertEqual(build['build_deb']().name, 'zum.deb')
+        self.assertIn('usr/lib/zum/zum_tui.py', files)
+        self.assertIn('usr/lib/systemd/system/zum.service', files)
+        self.assertIn('Package: zum\n', scripts['control'])
+        self.assertNotIn('Conflicts', scripts['control'])
+        self.assertNotIn('zum-gui', ''.join(scripts.values()))
+        self.assertNotIn('/dev/tty', scripts['postinst'], 'the installation never opens the form')
+        self.assertIn('zum setup', scripts['postinst'])
+        self.assertIn('systemctl enable --now zum.service', scripts['postinst'])
+        self.assertIn('systemctl try-restart zum.service', scripts['postinst'])
+        self.assertIn('systemctl disable --now zum.service', scripts['prerm'])
+        for name in ('postinst', 'prerm', 'postrm'):
+            self.assertNotIn('@', scripts[name])
+            subprocess.run(['sh', '-n'], input=scripts[name].encode(), check=True)
         if shutil.which('rpmbuild'):
-            for variant in ('zum', 'zum-gui'):
-                path = build['build_rpm'](variant)
-                query = lambda *a: subprocess.run(['rpm', '-qp', *a, str(path)], stdout=subprocess.PIPE,
-                                                  universal_newlines=True, check=True).stdout
-                self.assertEqual(query('--qf', '%{NAME}'), variant)
-                self.assertEqual(query('--conflicts').split(), ['zum-gui' if variant == 'zum' else 'zum'])
-                self.assertEqual('/usr/lib/zum/zum_tui.py' in query('-l'), variant == 'zum-gui')
-                self.assertEqual('zum -gui </dev/tty' in query('--scripts'), variant == 'zum-gui')
+            path = build['build_rpm']()
+            query = lambda *a: subprocess.run(['rpm', '-qp', *a, str(path)], stdout=subprocess.PIPE,
+                                              universal_newlines=True, check=True).stdout
+            self.assertEqual(path.name, 'zum.rpm')
+            self.assertEqual(query('--qf', '%{NAME}'), 'zum')
+            self.assertEqual(query('--conflicts').strip(), '')
+            self.assertIn('/usr/lib/zum/zum_tui.py', query('-l'))
+            self.assertNotIn('/dev/tty', query('--scripts'))
         shutil.rmtree(out)
 
-    def test_gui_missing_in_zum(self):
-        with mock.patch.object(common, 'VARIANT', 'zum'), contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(zum_cli.main(['-gui']), 1)
-        self.assertIn('zum-gui package', err.getvalue())
-        self.assertIn('zum -gui', zum_cli.USAGE)
+    def test_setup_command(self):
+        """zum setup opens the form; zum configure and zum -gui are gone."""
+        self.assertIn('zum setup', zum_cli.USAGE)
+        self.assertNotIn('configure', zum_cli.USAGE)
+        self.assertNotIn('-gui', zum_cli.USAGE)
+        with mock.patch.object(zum_cli, 'cmd_setup', return_value=0) as setup:
+            self.assertEqual(zum_cli.main(['setup']), 0)
+        setup.assert_called_once()
+        for gone in ('configure', '-gui'):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(zum_cli.main([gone]), 2)
 
-    def test_upgrade_keeps_variant(self):
-        api = zum_upgrade.API
-        release = {'tag_name': 'v9.0.0-1', 'assets': [{'name': 'zum.deb', 'url': api + '/a/1'},
-                                                      {'name': 'SHA256SUMS', 'url': api + '/a/2'}]}
-        fetch = lambda url, binary=False, timeout=15: json.dumps(release).encode()
-        with mock.patch.object(zum_upgrade, 'fetch', side_effect=fetch), \
-                mock.patch.object(common, 'package_kind', return_value='deb'), \
-                mock.patch.object(common, 'VARIANT', 'zum-gui'):
-            with self.assertRaises(common.ZumError) as error:
-                zum_upgrade.upgrade()
-        self.assertIn('zum-gui.deb', str(error.exception))
 
 class Repository(unittest.TestCase):
     LISTING = b'<a href="6.5/">6.5/</a> <a href="7.0/">7.0/</a> <a href="7.4/">7.4/</a> <a href="8.0/">8.0/</a> <a href="8.1/">8.1/</a>'

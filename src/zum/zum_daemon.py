@@ -148,7 +148,7 @@ def main():
     signal.signal(signal.SIGINT, lambda *a: stopping.append(1))
     common.RUN.mkdir(mode=0o755, parents=True, exist_ok=True)
     scheduler = Scheduler(run_check, run_upgrade)
-    log('%s (%s) %s started: %s' % (common.NAME, common.VARIANT, common.VERSION, describe(scheduler.config)))
+    log('%s (zum) %s started: %s' % (common.NAME, common.VERSION, describe(scheduler.config)))
     log('Next check: ' + common.stamp(scheduler.full_at))
     while not stopping:
         try:

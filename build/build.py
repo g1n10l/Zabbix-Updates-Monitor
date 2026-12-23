@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build install/zum.deb, zum-gui.deb, zum.rpm, zum-gui.rpm, install/SHA256SUMS and the Zabbix templates.
+"""Build install/zum.deb, zum.rpm, install/SHA256SUMS and the Zabbix templates.
 
   python3 build/build.py            both packages
   python3 build/build.py deb|rpm    one package
@@ -35,27 +35,9 @@ def check_sources():
         subprocess.run(['sh', '-n', str(SRC / 'debian' / script)], check=True)
 
 
-# Two installers with the same program: zum (silent; used by zum upgrade) and
-# zum-gui (opens the configuration form while installing, on a terminal).
-VARIANTS = {'zum': 'zum-gui', 'zum-gui': 'zum'}  # variant -> the other one
-SUMMARY = {'zum': 'Zabbix Updates Monitor (zum), without graphical mode',
-           'zum-gui': 'Zabbix Updates Monitor (zum) with the graphical configuration (zum -gui)'}
-CONFIGURE = {'zum': 'zum set ...', 'zum-gui': 'zum -gui (or zum set ...)'}
-
-
-def modules(variant):
-    return [m for m in MODULES if variant == 'zum-gui' or m != 'zum_tui.py']
-
-
-def script(text, variant):
-    """Fill the placeholders; the zum variant drops the graphical block."""
-    if variant == 'zum':
-        text = re.sub(r'# begin gui\n.*?# end gui\n', '', text, flags=re.S)
-    else:
-        text = text.replace('# begin gui\n', '').replace('# end gui\n', '')
-    for key, value in (('@NAME@', variant), ('@OTHER@', VARIANTS[variant]), ('@SUMMARY@', SUMMARY[variant]),
-                       ('@CONFIGURE@', CONFIGURE[variant]), ('@VERSION@', VERSION),
-                       ('@UPSTREAM@', UPSTREAM), ('@RELEASE@', RELEASE)):
+def script(text):
+    """Fill the version placeholders of a package script."""
+    for key, value in (('@VERSION@', VERSION), ('@UPSTREAM@', UPSTREAM), ('@RELEASE@', RELEASE)):
         text = text.replace(key, value)
     assert '@' not in re.sub(r'[\w.+-]+@[\w.-]+', '', text), 'unfilled placeholder'
     return text
@@ -96,37 +78,36 @@ def ar_member(name, data):
     return header + data + (b'\n' if len(data) % 2 else b'')
 
 
-def payload_files(kind, variant):
+def payload_files(kind):
     read = lambda p: (SRC / p).read_bytes()
     units = '/usr/lib/systemd/system/'
     files = {'usr/bin/zum': (read('zum/zum'), 0o755)}
-    for name in modules(variant):
+    for name in MODULES:
         files['usr/lib/zum/' + name] = (read('zum/' + name), 0o644)
-    files['usr/share/zum/variant-' + variant] = (variant.encode() + b'\n', 0o644)
     for path in templates():
         files['usr/share/zum/' + path.name] = (path.read_bytes(), 0o644)
     files[units.strip('/') + '/zum.service'] = (read('systemd/zum.service'), 0o644)
     return files
 
 
-def build_deb(variant='zum'):
-    files = payload_files('deb', variant)
-    control = script((SRC / 'debian' / 'control').read_text(), variant)
+def build_deb():
+    files = payload_files('deb')
+    control = script((SRC / 'debian' / 'control').read_text())
     size = sum(len(c) for c, _ in files.values()) // 1024 + 1
     control = control.replace('Depends:', 'Installed-Size: %d\nDepends:' % size, 1)
     meta = {'control': (control.encode(), 0o644)}
     for name in ('postinst', 'prerm', 'postrm'):
-        meta[name] = (script((SRC / 'debian' / name).read_text(), variant).encode(), 0o755)
+        meta[name] = (script((SRC / 'debian' / name).read_text()).encode(), 0o755)
     package = b'!<arch>\n' + ar_member('debian-binary', b'2.0\n') + \
         ar_member('control.tar.gz', tar_gz(meta)) + ar_member('data.tar.gz', tar_gz(files))
-    target = OUT / (variant + '.deb')
+    target = OUT / 'zum.deb'
     target.write_bytes(package)
     return target
 
 
 # --- RPM ------------------------------------------------------------------------
 
-def build_rpm(variant='zum'):
+def build_rpm():
     if not shutil.which('rpmbuild'):
         raise SystemExit('rpmbuild not found (brew install rpm, or dnf install rpm-build)')
     with tempfile.TemporaryDirectory() as work:
@@ -135,16 +116,15 @@ def build_rpm(variant='zum'):
             (work / d).mkdir()
         payload = work / 'payload'
         shutil.copy(SRC / 'zum' / 'zum', payload / 'zum')
-        for name in modules(variant):
+        for name in MODULES:
             shutil.copy(SRC / 'zum' / name, payload / name)
-        (payload / ('variant-' + variant)).write_text(variant + '\n')
         for path in templates():
             shutil.copy(path, payload / path.name)
         shutil.copy(SRC / 'systemd' / 'zum.service', payload / 'zum.service')
         with tarfile.open(work / 'SOURCES' / 'zum-payload.tar.gz', 'w:gz') as tar:
             for item in sorted(payload.iterdir()):
                 tar.add(str(item), arcname=item.name)
-        spec = script((SRC / 'redhat' / 'zum.spec').read_text(), variant)
+        spec = script((SRC / 'redhat' / 'zum.spec').read_text())
         (work / 'SPECS' / 'zum.spec').write_text(spec)
         env = dict(os.environ, LC_ALL='C')
         if sys.platform == 'darwin' and shutil.which('brew'):  # GNU tools for rpmbuild on macOS
@@ -160,15 +140,15 @@ def build_rpm(variant='zum'):
                        env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
         if result.returncode:
             raise SystemExit(result.stdout[-4000:] + '\nrpmbuild failed')
-        built = work / 'RPMS' / 'noarch' / ('%s-%s.noarch.rpm' % (variant, VERSION))
-        target = OUT / (variant + '.rpm')
+        built = work / 'RPMS' / 'noarch' / ('zum-%s.noarch.rpm' % VERSION)
+        target = OUT / 'zum.rpm'
         shutil.copy(built, target)
     return target
 
 
 def checksums():
     lines = []
-    for name in ('zum.deb', 'zum-gui.deb', 'zum.rpm', 'zum-gui.rpm'):
+    for name in ('zum.deb', 'zum.rpm'):
         path = OUT / name
         if path.exists():
             lines.append('%s  %s' % (hashlib.sha256(path.read_bytes()).hexdigest(), name))
@@ -183,9 +163,8 @@ def main(argv):
     for kind in kinds:
         if kind not in ('deb', 'rpm'):
             raise SystemExit('Unknown package kind: ' + kind)
-        for variant in VARIANTS:
-            path = build_deb(variant) if kind == 'deb' else build_rpm(variant)
-            print('%s  %s (%d bytes)' % (VERSION, path, path.stat().st_size))
+        path = build_deb() if kind == 'deb' else build_rpm()
+        print('%s  %s (%d bytes)' % (VERSION, path, path.stat().st_size))
     for line in checksums():
         print(line)
 

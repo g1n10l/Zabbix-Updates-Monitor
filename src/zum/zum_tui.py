@@ -1,4 +1,4 @@
-"""Text user interface in the style of nmtui: zum -gui."""
+"""Text user interface in the style of nmtui: zum setup."""
 import curses
 
 import zum_common as common

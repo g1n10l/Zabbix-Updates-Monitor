@@ -1,4 +1,4 @@
-"""Check GitHub for a newer zum release and install it (zum/zum-gui .deb or .rpm)."""
+"""Check GitHub for a newer zum release and install it (zum.deb or zum.rpm)."""
 import hashlib
 import json
 import os
@@ -38,6 +38,12 @@ def token():
     return ''
 
 
+class GitHubHTTPError(common.ZumError):
+    def __init__(self, code):
+        super().__init__('GitHub HTTP %s' % code)
+        self.code = code
+
+
 class Redirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if urllib.parse.urlsplit(newurl).scheme != 'https':
@@ -59,9 +65,7 @@ def fetch(url, binary=False, timeout=15):
                                                           timeout=60 if binary else timeout) as response:
             data = response.read(LIMIT + 1)
     except urllib.error.HTTPError as exc:
-        hint = ' (private repository: put a token with Contents: read in %s)' % common.TOKEN_FILE \
-            if exc.code in (401, 403, 404) else ''
-        raise common.ZumError('GitHub HTTP %s%s' % (exc.code, hint)) from None
+        raise GitHubHTTPError(exc.code) from None
     except (OSError, ValueError) as exc:
         raise common.ZumError('Cannot reach GitHub: %s' % exc) from None
     if len(data) > LIMIT:
@@ -71,7 +75,19 @@ def fetch(url, binary=False, timeout=15):
 
 def latest():
     """Return (version, {asset name: API URL}) of the latest GitHub release."""
-    release = json.loads(fetch(API + '/releases/latest').decode('utf-8'))
+    try:
+        release = json.loads(fetch(API + '/releases/latest').decode('utf-8'))
+    except GitHubHTTPError as exc:
+        if exc.code not in (401, 403, 404):
+            raise
+        # 404 has two causes: no release published yet, or a private repository without a token.
+        try:
+            fetch(API)
+        except GitHubHTTPError:
+            raise common.ZumError('GitHub repository %s is not accessible (private repository: put a token '
+                                  'with Contents: read in %s)' % (common.GITHUB_REPO, common.TOKEN_FILE)) from None
+        raise common.ZumError('No zum release published on GitHub yet (%s/releases)'
+                              % ('https://github.com/' + common.GITHUB_REPO)) from None
     version = release.get('tag_name', '').lstrip('v')
     parse_version(version)
     assets = {a.get('name'): a.get('url') for a in release.get('assets', []) if a.get('url', '').startswith(API + '/')}
@@ -100,7 +116,7 @@ def upgrade(force=False):
     version, assets = latest()
     if not force and parse_version(version) <= parse_version(common.VERSION):
         return None
-    name = common.VARIANT + '.' + kind  # zum stays zum, zum-gui stays zum-gui
+    name = 'zum.' + kind
     if name not in assets or SUMS not in assets:
         raise common.ZumError('Release %s has no %s or %s' % (version, name, SUMS))
     sums = fetch(assets[SUMS], binary=True).decode('utf-8')
@@ -114,7 +130,7 @@ def upgrade(force=False):
     with tempfile.TemporaryDirectory(prefix='zum-upgrade-') as work:
         path = Path(work) / name
         path.write_bytes(data)
-        if package_version(path, kind) != [common.VARIANT, version]:
+        if package_version(path, kind) != ['zum', version]:
             raise common.ZumError('Package name or version does not match release ' + version)
         command = ['dpkg', '-i', str(path)] if kind == 'deb' else ['rpm', '-U', '--replacepkgs', str(path)]
         subprocess.run(command, check=True)
