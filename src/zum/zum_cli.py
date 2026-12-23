@@ -203,10 +203,22 @@ def github_line():
     return color('up to date (GitHub: %s)' % latest, 'ok')
 
 
+def status_upgrade():
+    """Header of zum status: "up to date" or "upgrade to X" (zum version shows the numbers)."""
+    import zum_upgrade
+    try:
+        latest, newer = zum_upgrade.newer_available()
+    except common.ZumError as exc:
+        return color('cannot check GitHub: %s' % exc, 'dim')
+    if newer:
+        return color('upgrade to %s' % latest, 'security')
+    return color('up to date', 'ok')
+
+
 def cmd_status(args):
     cached = '--cached' in args
     config = common.effective(common.load_config())
-    print('%s (zum) %s - %s' % (common.NAME, common.VERSION, github_line()))
+    print('%s - %s' % (common.NAME, status_upgrade()))
     if os.geteuid() == 0 and not cached:
         print('Checking pending updates ... ', end='', flush=True)
         state, failed = run_check(quiet=True)

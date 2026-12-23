@@ -374,6 +374,11 @@ class Cli(unittest.TestCase):
             out = self.run_cli('status', publish=(False, 'processed: 0; failed: 1'))[1]
         self.assertIn('Checking pending updates ... OK\nTrap send FAILED: processed: 0; failed: 1\n', out)
         self.assertNotIn('Check OK', out)
+        self.assertTrue(out.startswith('Zabbix Updates Monitor - up to date\n'))
+        with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-9', True)), \
+                mock.patch.object(zum_check, 'run', return_value=state):
+            out = self.run_cli('status')[1]
+        self.assertTrue(out.startswith('Zabbix Updates Monitor - upgrade to 0.1.0-9\n'))
         failed = dict(state, valid=0, error='apt broken')
         with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)), \
                 mock.patch.object(zum_check, 'run', return_value=failed):
