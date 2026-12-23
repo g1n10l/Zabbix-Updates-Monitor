@@ -350,6 +350,7 @@ class Cli(unittest.TestCase):
             code, out, _ = self.run_cli('status', '--cached')
         self.assertEqual(code, 0)
         self.assertNotIn('vim 2', out, 'zum status shows counts only, no package list')
+        self.assertNotIn('automatic', out, 'Hostname shows the name only')
         self.assertRegex(out, r'Regular updates:\s+1\n')
         self.assertIn('Reboot required:   YES', out)
         lines = out.splitlines()

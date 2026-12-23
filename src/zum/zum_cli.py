@@ -126,7 +126,7 @@ def cmd_set(args):
         # Without a name: empty = always the name of this host (/etc/hostname).
         name = common.validate_hostname(value) if value else ''
         update(hostname=name)
-        print('Hostname: ' + (name or common.system_hostname() + ' (automatic, from /etc/hostname)'))
+        print('Hostname: ' + (name or common.system_hostname()))
     elif what == 'ip':
         if value is None:
             raise common.ZumError('zum set ip ADDRESS')
@@ -222,8 +222,7 @@ def cmd_status(args):
     service = '%s, start at boot %s' % (active, enabled)
     print('Service:         ' + (color(service, 'ok') if active == 'active' else color(service + ' (systemctl start zum)', 'reboot')))
     print('Communication:   ' + comm)
-    automatic = not common.load_config().get('hostname')
-    print('Hostname:        ' + config['hostname'] + (' (automatic, from /etc/hostname)' if automatic else ''))
+    print('Hostname:        ' + config['hostname'])
     print('Interval:        ' + config['interval'])
     print('ZUM auto update: ' + ('on (interval %dh)' % common.AUTO_UPGRADE_HOURS if config['auto_upgrade'] == 'yes' else 'off'))
     valid = 'OK' if state.get('valid') else 'ERROR: ' + state.get('error', 'no data yet')
