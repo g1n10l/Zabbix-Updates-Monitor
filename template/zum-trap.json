@@ -12,10 +12,10 @@
         "uuid": "02133b36023c4b208898e95e44651520",
         "template": "zum-trap",
         "name": "Zabbix Updates Monitor (trap)",
-        "description": "Pending package updates reported by zum 0.1.0-10. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
+        "description": "Pending package updates reported by zum 0.1.0-11. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
         "vendor": {
           "name": "G1n10L",
-          "version": "0.1.0-10"
+          "version": "0.1.0-11"
         },
         "groups": [
           {
@@ -340,12 +340,12 @@
         "macros": [
           {
             "macro": "{$ZUM.VERSION}",
-            "value": "0.1.0-10",
+            "value": "0.1.0-11",
             "description": "zum version of this template."
           },
           {
             "macro": "{$ZUM.VERSION.CODE}",
-            "value": "10010",
+            "value": "10011",
             "description": "Numeric zum version of this template; compared with zum.version.code of the host."
           },
           {
@@ -409,7 +409,7 @@
       {
         "uuid": "61d291ae6ef5493aba8fd9678e7d9b8a",
         "expression": "last(/zum-trap/zum.regular)>0",
-        "name": "ZUM: regular updates available on {HOST.NAME}",
+        "name": "Regular updates available on {HOST.NAME}",
         "priority": "INFO",
         "description": "Packages waiting to be installed (regular). See: zum status.",
         "tags": [
@@ -423,12 +423,12 @@
           }
         ],
         "opdata": "Packages: {ITEM.LASTVALUE1}",
-        "event_name": "ZUM: regular updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
+        "event_name": "Regular updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
       },
       {
         "uuid": "a0ad670084fa4899960af5ccbc5117a9",
         "expression": "last(/zum-trap/zum.security)>0",
-        "name": "ZUM: security updates available on {HOST.NAME}",
+        "name": "Security updates available on {HOST.NAME}",
         "priority": "WARNING",
         "description": "Security updates waiting to be installed. See: zum status.",
         "tags": [
@@ -442,12 +442,12 @@
           }
         ],
         "opdata": "Packages: {ITEM.LASTVALUE1}",
-        "event_name": "ZUM: security updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
+        "event_name": "Security updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
       },
       {
         "uuid": "6ad206d85afb48178c63825b0698b17b",
         "expression": "last(/zum-trap/zum.kernel)>0",
-        "name": "ZUM: kernel update available on {HOST.NAME}",
+        "name": "Kernel update available on {HOST.NAME}",
         "priority": "AVERAGE",
         "description": "A new kernel is waiting to be installed. See: zum status.",
         "tags": [
@@ -461,12 +461,12 @@
           }
         ],
         "opdata": "Packages: {ITEM.LASTVALUE1}",
-        "event_name": "ZUM: kernel updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
+        "event_name": "Kernel updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
       },
       {
         "uuid": "8a7d1f58c38d4239a737f2b8fb83c9a4",
         "expression": "last(/zum-trap/zum.reboot)=1 and length(last(/zum-trap/zum.reboot.reason))>=0",
-        "name": "ZUM: reboot required",
+        "name": "Reboot required",
         "priority": "HIGH",
         "description": "The package system asks for a reboot (/run/reboot-required, needs-restarting) or a newer kernel than the running one is installed.",
         "tags": [
@@ -484,7 +484,7 @@
       {
         "uuid": "61607e37f2ee4e7d98f99d6fc4dc999f",
         "expression": "last(/zum-trap/zum.version.code)<>{$ZUM.VERSION.CODE}",
-        "name": "ZUM: template version differs from zum",
+        "name": "Template version differs from zum",
         "priority": "WARNING",
         "description": "The template is for zum {$ZUM.VERSION}; the host runs another version. Import the template from the same release as the package (/usr/share/zum/).",
         "tags": [
@@ -502,7 +502,7 @@
       {
         "uuid": "e66ab8c553df432b85ba8e4f9e1404af",
         "expression": "now()-last(/zum-trap/zum.checked_at)>last(/zum-trap/zum.interval)+{$ZUM.CHECK.GRACE}",
-        "name": "ZUM: no updates check for longer than the interval + 24h",
+        "name": "No updates check for longer than the interval + 24h",
         "priority": "WARNING",
         "description": "The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. Check systemctl status zum, zum status and journalctl -u zum.",
         "tags": [

@@ -526,8 +526,10 @@ class Templates(unittest.TestCase):
             others = [trig['name'] for trig in data['triggers'] if trig['tags'][1]['value'] in ('reboot', 'template', 'overdue')]
             self.assertEqual(len(others), 3)
             self.assertFalse([n for n in others if '{HOST' in n], 'no host name in the other triggers')
+            self.assertFalse([trig for trig in data['triggers'] if 'ZUM:' in trig['name'] + trig.get('event_name', '')],
+                             'no "ZUM:" prefix in trigger names')
             for group in ('regular', 'security', 'kernel'):
-                self.assertEqual(names[group], 'ZUM: %s updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install' % group)
+                self.assertEqual(names[group], '%s updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install' % group.capitalize())
             for trig in data['triggers']:
                 for ref in re.findall(r'/([^/]+)/([a-z_.]+)\)', trig['expression']):
                     self.assertEqual(ref[0], 'zum-' + kind)

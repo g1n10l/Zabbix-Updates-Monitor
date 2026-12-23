@@ -75,24 +75,24 @@ def template(kind):
              dependent(name, 'zum.error', 'ZUM: last check error', '$.error', 'TEXT', history='30d')]
     t = '/' + name + '/'
     triggers = [
-        trigger(name, 'regular', 'last(%szum.regular)>0' % t, 'ZUM: regular updates available on {HOST.NAME}',
+        trigger(name, 'regular', 'last(%szum.regular)>0' % t, 'Regular updates available on {HOST.NAME}',
                 'INFO', 'Packages waiting to be installed (regular). See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
-                event_name='ZUM: regular updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
-        trigger(name, 'security', 'last(%szum.security)>0' % t, 'ZUM: security updates available on {HOST.NAME}',
+                event_name='Regular updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
+        trigger(name, 'security', 'last(%szum.security)>0' % t, 'Security updates available on {HOST.NAME}',
                 'WARNING', 'Security updates waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
-                event_name='ZUM: security updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
-        trigger(name, 'kernel', 'last(%szum.kernel)>0' % t, 'ZUM: kernel update available on {HOST.NAME}',
+                event_name='Security updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
+        trigger(name, 'kernel', 'last(%szum.kernel)>0' % t, 'Kernel update available on {HOST.NAME}',
                 'AVERAGE', 'A new kernel is waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
-                event_name='ZUM: kernel updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
-        trigger(name, 'reboot', 'last(%szum.reboot)=1' % t, 'ZUM: reboot required',
+                event_name='Kernel updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
+        trigger(name, 'reboot', 'last(%szum.reboot)=1' % t, 'Reboot required',
                 'HIGH', 'The package system asks for a reboot (/run/reboot-required, needs-restarting) or a newer '
                 'kernel than the running one is installed.', 'Reason: {ITEM.LASTVALUE2}'),
         trigger(name, 'template', 'last(%szum.version.code)<>{$ZUM.VERSION.CODE}' % t,
-                'ZUM: template version differs from zum', 'WARNING',
+                'Template version differs from zum', 'WARNING',
                 'The template is for zum {$ZUM.VERSION}; the host runs another version. Import the template from '
                 'the same release as the package (/usr/share/zum/).', 'Host: {ITEM.LASTVALUE1}'),
         trigger(name, 'overdue', 'now()-last(%szum.checked_at)>last(%szum.interval)+{$ZUM.CHECK.GRACE}' % (t, t),
-                'ZUM: no updates check for longer than the interval + 24h', 'WARNING',
+                'No updates check for longer than the interval + 24h', 'WARNING',
                 'The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. '
                 'Check systemctl status zum, zum status and journalctl -u zum.', 'Last check: {ITEM.LASTVALUE1}'),
     ]
