@@ -23,6 +23,9 @@ sys.path.insert(0, str(ROOT / 'src' / 'zum'))
 
 import zum_agent  # noqa: E402
 import zum_check  # noqa: E402
+# Checks in tests never ask GitHub; Check.test_github_version tests the real function.
+REAL_GITHUB_VERSION = zum_check.github_version
+zum_check.github_version = lambda previous: previous.get('github_version', '')
 import zum_daemon  # noqa: E402
 import zum_cli  # noqa: E402
 import zum_common as common  # noqa: E402
@@ -205,6 +208,21 @@ class Check(unittest.TestCase):
         self.assertEqual(zum_check.classify_deb('vim', ['trixie']), 'regular')
         self.assertEqual(zum_check.rpm_names('\nbash.x86_64\nkernel.x86_64\n'), {'bash.x86_64', 'kernel.x86_64'})
         self.assertRaises(common.ZumError, zum_check.rpm_names, 'Last metadata expiration check')
+
+    def test_github_version(self):
+        with mock.patch.object(zum_upgrade, 'latest', return_value=('0.1.0-20', {})):
+            self.assertEqual(REAL_GITHUB_VERSION({}), '0.1.0-20')
+        with mock.patch.object(zum_upgrade, 'latest', side_effect=common.ZumError('offline')):
+            self.assertEqual(REAL_GITHUB_VERSION({'github_version': '0.1.0-19'}), '0.1.0-19', 'last known')
+            self.assertEqual(REAL_GITHUB_VERSION({}), '')
+        common.RUN.mkdir(parents=True)
+        with mock.patch.object(common, 'package_kind', return_value='deb'), \
+                mock.patch.object(zum_check, 'check_apt', return_value={'regular': [], 'security': [], 'kernel': []}), \
+                mock.patch.object(zum_check, 'reboot_status', return_value=(0, '')), \
+                mock.patch.object(zum_check, 'github_version', return_value=''):
+            self.assertNotIn('github_version', zum_check.run(config=dict(common.DEFAULTS)), 'unknown: left out')
+            with mock.patch.object(zum_check, 'github_version', return_value='0.1.0-20'):
+                self.assertEqual(zum_check.run(config=dict(common.DEFAULTS))['github_version'], '0.1.0-20')
 
     def test_run_success_and_error(self):
         packages = {'regular': ['vim 2'], 'security': ['openssl 3', 'curl 8'], 'kernel': ['linux-image-amd64 6']}
@@ -536,7 +554,17 @@ class Templates(unittest.TestCase):
                     self.assertIn(ref[1], keys)
                 priorities[trig['tags'][1]['value']] = trig['priority']
             self.assertEqual(priorities, {'regular': 'INFO', 'security': 'WARNING', 'kernel': 'AVERAGE',
-                                          'reboot': 'HIGH', 'template': 'WARNING', 'overdue': 'WARNING'})
+                                          'reboot': 'HIGH', 'upgrade': 'WARNING', 'template': 'WARNING',
+                                          'overdue': 'WARNING'})
+            self.assertEqual(names['upgrade'], 'Upgrade zum {ITEM.LASTVALUE2}')
+            self.assertEqual(names['template'], 'Upgrade zum template {ITEM.LASTVALUE2}')
+            by = {trig['tags'][1]['value']: trig for trig in data['triggers']}
+            for ident, op in (('upgrade', '<'), ('template', '>')):
+                refs = re.findall(r'/zum-%s/([a-z_.]+)\)' % kind, by[ident]['expression'])
+                self.assertEqual(refs, ['zum.version.code', 'zum.github.version', 'zum.version'], 'ITEM.LASTVALUE2/3')
+                self.assertIn('zum.version.code)%s{$ZUM.VERSION.CODE}' % op, by[ident]['expression'])
+            github = next(i for i in template['items'] if i['key'] == 'zum.github.version')
+            self.assertEqual(github['preprocessing'][0]['error_handler_params'], '{$ZUM.VERSION}', 'older zum')
             uuids += [template['uuid']] + [i['uuid'] for i in template['items']] + [t['uuid'] for t in data['triggers']]
         self.assertEqual(len(uuids), len(set(uuids)))
         for value in uuids:

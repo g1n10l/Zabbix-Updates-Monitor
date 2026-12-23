@@ -172,6 +172,16 @@ def reboot_status(kind):
 
 # --- State ----------------------------------------------------------------
 
+def github_version(previous):
+    """Latest zum release on GitHub (for the Zabbix upgrade triggers); the last known one if
+    GitHub cannot be reached, '' if never known."""
+    try:
+        import zum_upgrade
+        return zum_upgrade.latest()[0]
+    except Exception:
+        return previous.get('github_version', '')
+
+
 def run(refresh=True, config=None):
     """Run a check, write /run/zum/state.json and packages.json, return the state."""
     config = common.effective(config or common.load_config())
@@ -197,6 +207,9 @@ def run(refresh=True, config=None):
             state['reboot_required'], state['reboot_reason'] = reboot_status(common.package_kind())
         except common.ZumError:
             pass
+    latest = github_version(previous)
+    if latest:  # left out when unknown: the template then shows its own version
+        state['github_version'] = latest
     common.RUN.mkdir(mode=0o755, parents=True, exist_ok=True)
     common.write_json(common.STATE, state)
     return state

@@ -9,7 +9,7 @@ import socket
 import subprocess
 import tempfile
 
-VERSION = '0.1.0-12'
+VERSION = '0.1.0-13'
 NAME = 'Zabbix Updates Monitor'
 GITHUB_REPO = 'g1n10l/Zabbix-Updates-Monitor'
 

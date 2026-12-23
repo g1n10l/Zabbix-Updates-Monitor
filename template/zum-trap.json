@@ -12,10 +12,10 @@
         "uuid": "02133b36023c4b208898e95e44651520",
         "template": "zum-trap",
         "name": "Zabbix Updates Monitor (trap)",
-        "description": "Pending package updates reported by zum 0.1.0-12. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
+        "description": "Pending package updates reported by zum 0.1.0-13. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
         "vendor": {
           "name": "G1n10L",
-          "version": "0.1.0-12"
+          "version": "0.1.0-13"
         },
         "groups": [
           {
@@ -227,6 +227,35 @@
             ]
           },
           {
+            "uuid": "3b93219f31c749c5bfe352d46e03f0ee",
+            "name": "ZUM: latest version on GitHub",
+            "type": "DEPENDENT",
+            "key": "zum.github.version",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "CHAR",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.github_version"
+                ],
+                "error_handler": "CUSTOM_VALUE",
+                "error_handler_params": "{$ZUM.VERSION}"
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ],
+            "trends": "0"
+          },
+          {
             "uuid": "13fea6aa91dc4d73a2c6560685e838bf",
             "name": "ZUM: last check",
             "type": "DEPENDENT",
@@ -340,12 +369,12 @@
         "macros": [
           {
             "macro": "{$ZUM.VERSION}",
-            "value": "0.1.0-12",
+            "value": "0.1.0-13",
             "description": "zum version of this template."
           },
           {
             "macro": "{$ZUM.VERSION.CODE}",
-            "value": "10012",
+            "value": "10013",
             "description": "Numeric zum version of this template; compared with zum.version.code of the host."
           },
           {
@@ -482,11 +511,30 @@
         "opdata": "Reason: {ITEM.LASTVALUE2}"
       },
       {
-        "uuid": "61607e37f2ee4e7d98f99d6fc4dc999f",
-        "expression": "last(/zum-trap/zum.version.code)<>{$ZUM.VERSION.CODE}",
-        "name": "Template version differs from zum",
+        "uuid": "339bed5ff84645ba8aaa727fa40412d7",
+        "expression": "last(/zum-trap/zum.version.code)<{$ZUM.VERSION.CODE} and length(last(/zum-trap/zum.github.version))>=0 and length(last(/zum-trap/zum.version))>=0",
+        "name": "Upgrade zum",
         "priority": "WARNING",
-        "description": "The template is for zum {$ZUM.VERSION}; the host runs another version. Import the template from the same release as the package (/usr/share/zum/).",
+        "description": "The host runs an older zum than this template ({$ZUM.VERSION}). Run zum upgrade on the host (or zum enable auto-upgrade).",
+        "tags": [
+          {
+            "tag": "component",
+            "value": "zum"
+          },
+          {
+            "tag": "zum",
+            "value": "upgrade"
+          }
+        ],
+        "opdata": "Host: {ITEM.LASTVALUE3}, template: {$ZUM.VERSION}",
+        "event_name": "Upgrade zum {ITEM.LASTVALUE2}"
+      },
+      {
+        "uuid": "61607e37f2ee4e7d98f99d6fc4dc999f",
+        "expression": "last(/zum-trap/zum.version.code)>{$ZUM.VERSION.CODE} and length(last(/zum-trap/zum.github.version))>=0 and length(last(/zum-trap/zum.version))>=0",
+        "name": "Upgrade zum template",
+        "priority": "WARNING",
+        "description": "The host runs a newer zum than this template ({$ZUM.VERSION}). Import the template of the new release (template/zum-trap.json on GitHub, /usr/share/zum/ on the host).",
         "tags": [
           {
             "tag": "component",
@@ -497,7 +545,8 @@
             "value": "template"
           }
         ],
-        "opdata": "Host: {ITEM.LASTVALUE1}"
+        "opdata": "Host: {ITEM.LASTVALUE3}, template: {$ZUM.VERSION}",
+        "event_name": "Upgrade zum template {ITEM.LASTVALUE2}"
       },
       {
         "uuid": "e66ab8c553df432b85ba8e4f9e1404af",

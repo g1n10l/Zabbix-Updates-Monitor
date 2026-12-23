@@ -18,7 +18,8 @@ def uid(*parts):
     return uuid.UUID(bytes=uuid.uuid5(NAMESPACE, '/'.join(parts)).bytes, version=4).hex
 
 
-def dependent(template, key, name, path, value_type='UNSIGNED', units='', valuemap=None, history='30d'):
+def dependent(template, key, name, path, value_type='UNSIGNED', units='', valuemap=None, history='30d',
+              default=None):
     item = {
         'uuid': uid(template, key), 'name': name, 'type': 'DEPENDENT', 'key': key, 'delay': '0',
         'history': history, 'value_type': value_type,
@@ -26,6 +27,8 @@ def dependent(template, key, name, path, value_type='UNSIGNED', units='', valuem
         'master_item': {'key': 'zum.raw'},
         'tags': [{'tag': 'component', 'value': 'zum'}],
     }
+    if default is not None:  # value when the field is missing (older zum)
+        item['preprocessing'][0].update(error_handler='CUSTOM_VALUE', error_handler_params=default)
     if value_type in ('CHAR', 'TEXT'):
         item['trends'] = '0'
     if units:
@@ -69,6 +72,8 @@ def template(kind):
              dependent(name, 'zum.reboot.reason', 'ZUM: reboot reason', '$.reboot_reason', 'CHAR', history='30d'),
              dependent(name, 'zum.version', 'ZUM: version on host', '$.zum_version', 'CHAR'),
              dependent(name, 'zum.version.code', 'ZUM: version code on host', '$.version_code'),
+             dependent(name, 'zum.github.version', 'ZUM: latest version on GitHub', '$.github_version', 'CHAR',
+                       default='{$ZUM.VERSION}'),
              dependent(name, 'zum.checked_at', 'ZUM: last check', '$.checked_at', units='unixtime'),
              dependent(name, 'zum.interval', 'ZUM: updates status interval', '$.interval_seconds', units='s'),
              dependent(name, 'zum.valid', 'ZUM: last check valid', '$.valid', valuemap='ZUM check'),
@@ -87,16 +92,26 @@ def template(kind):
         trigger(name, 'reboot', 'last(%szum.reboot)=1' % t, 'Reboot required',
                 'HIGH', 'The package system asks for a reboot (/run/reboot-required, needs-restarting) or a newer '
                 'kernel than the running one is installed.', 'Reason: {ITEM.LASTVALUE2}'),
-        trigger(name, 'template', 'last(%szum.version.code)<>{$ZUM.VERSION.CODE}' % t,
-                'Template version differs from zum', 'WARNING',
-                'The template is for zum {$ZUM.VERSION}; the host runs another version. Import the template from '
-                'the same release as the package (/usr/share/zum/).', 'Host: {ITEM.LASTVALUE1}'),
+        trigger(name, 'upgrade', 'last(%szum.version.code)<{$ZUM.VERSION.CODE}' % t,
+                'Upgrade zum', 'WARNING',
+                'The host runs an older zum than this template ({$ZUM.VERSION}). Run zum upgrade on the host '
+                '(or zum enable auto-upgrade).', 'Host: {ITEM.LASTVALUE3}, template: {$ZUM.VERSION}',
+                event_name='Upgrade zum {ITEM.LASTVALUE2}'),
+        trigger(name, 'template', 'last(%szum.version.code)>{$ZUM.VERSION.CODE}' % t,
+                'Upgrade zum template', 'WARNING',
+                'The host runs a newer zum than this template ({$ZUM.VERSION}). Import the template of the new '
+                'release (template/zum-%s.json on GitHub, /usr/share/zum/ on the host).' % kind,
+                'Host: {ITEM.LASTVALUE3}, template: {$ZUM.VERSION}',
+                event_name='Upgrade zum template {ITEM.LASTVALUE2}'),
         trigger(name, 'overdue', 'now()-last(%szum.checked_at)>last(%szum.interval)+{$ZUM.CHECK.GRACE}' % (t, t),
                 'No updates check for longer than the interval + 24h', 'WARNING',
                 'The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. '
                 'Check systemctl status zum, zum status and journalctl -u zum.', 'Last check: {ITEM.LASTVALUE1}'),
     ]
     triggers[3]['expression'] = 'last(%szum.reboot)=1 and length(last(%szum.reboot.reason))>=0' % (t, t)
+    # {ITEM.LASTVALUE2} = GitHub version, {ITEM.LASTVALUE3} = version on the host.
+    for trig in triggers[4:6]:
+        trig['expression'] += ' and length(last(%szum.github.version))>=0 and length(last(%szum.version))>=0' % (t, t)
     macros = [
         {'macro': '{$ZUM.VERSION}', 'value': common.VERSION, 'description': 'zum version of this template.'},
         {'macro': '{$ZUM.VERSION.CODE}', 'value': str(common.version_code()),
