@@ -1,0 +1,202 @@
+"""Check pending package updates (APT or DNF) and whether the host needs a reboot."""
+import fcntl
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+import zum_common as common
+
+APT_LOCKS = (Path('/var/lib/apt/lists/lock'), Path('/var/lib/dpkg/lock-frontend'), Path('/var/lib/dpkg/lock'))
+LOCK_WAIT = 600
+DEB_KERNEL = re.compile(r'^linux-(image|headers|modules|modules-extra|signed-image|unsigned|tools|cloud-tools|kbuild|libc-dev|generic|virtual|aws|azure|gcp|kvm|oem|raspi|lowlatency|hwe)(-|$)')
+RPM_KERNEL = re.compile(r'^kernel(?:-|$)')
+RPM_PACKAGE = re.compile(r'^[A-Za-z0-9_+.-]+\.[A-Za-z0-9_]+$')
+REBOOT_MARKER = Path('/run/reboot-required')
+BOOT_DIR = Path('/boot')
+DNF = Path('/usr/bin/dnf')
+GROUPS = ('regular', 'security', 'kernel')
+
+
+# --- APT (Debian, Ubuntu) -------------------------------------------------
+
+def apt_locks_free():
+    for path in APT_LOCKS:
+        try:
+            lock = path.open('r+')
+        except (FileNotFoundError, PermissionError):
+            continue
+        with lock:
+            try:
+                fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except (BlockingIOError, PermissionError):
+                return False
+    return True
+
+
+def wait_for_apt(timeout=LOCK_WAIT):
+    deadline = time.monotonic() + timeout
+    while not apt_locks_free():
+        if time.monotonic() >= deadline:
+            raise common.ZumError('Another package manager is still holding the APT lock')
+        time.sleep(5)
+
+
+def classify_deb(name, archives):
+    if DEB_KERNEL.match(name):
+        return 'kernel'
+    if any((archive or '').lower().endswith('-security') for archive in archives):
+        return 'security'
+    return 'regular'
+
+
+def check_apt(refresh=True):
+    env = dict(os.environ, LC_ALL='C', DEBIAN_FRONTEND='noninteractive')
+    if refresh:
+        wait_for_apt()
+        subprocess.run(['apt-get', '-q', '-o', 'APT::Update::Error-Mode=any', '-o', 'Acquire::Retries=2',
+                        '-o', 'DPkg::Lock::Timeout=%d' % LOCK_WAIT, 'update'],
+                       check=True, timeout=900, env=env, stdout=subprocess.DEVNULL)
+    wait_for_apt()
+    import apt  # python3-apt; only on Debian-based systems
+    cache = apt.Cache()
+    # The full-upgrade plan includes new kernel packages; nothing is installed.
+    cache.upgrade(dist_upgrade=True)
+    result = {group: [] for group in GROUPS}
+    for package in cache.get_changes():
+        if package.candidate is None:
+            continue
+        if not (package.marked_upgrade or package.marked_install or getattr(package, 'marked_downgrade', False)):
+            continue
+        group = classify_deb(package.name, [o.archive for o in package.candidate.origins])
+        result[group].append(package.name + ' ' + package.candidate.version)
+    return result
+
+
+# --- DNF (Red Hat, AlmaLinux, Rocky Linux) --------------------------------
+
+def dnf(*args):
+    return subprocess.run([str(DNF), '-q', '--setopt=skip_if_unavailable=False', *args],
+                          check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          universal_newlines=True, timeout=900, env=dict(os.environ, LC_ALL='C')).stdout
+
+
+def rpm_names(output):
+    names = set()
+    for line in output.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if not RPM_PACKAGE.fullmatch(line):
+            raise common.ZumError('Unexpected DNF output: ' + line[:200])
+        names.add(line)
+    return names
+
+
+def check_dnf(refresh=True):
+    if refresh:
+        dnf('makecache', '--refresh')
+    else:
+        dnf('makecache')
+    fmt = '%{name}.%{arch}\n'
+    updates = rpm_names(dnf('repoquery', '--upgrades', '--latest-limit=1', '--qf', fmt))
+    security = rpm_names(dnf('repoquery', '--upgrades', '--latest-limit=1', '--security', '--qf', fmt)) & updates
+    kernel = {p for p in updates if RPM_KERNEL.match(p.rsplit('.', 1)[0])}
+    return {'regular': sorted(updates - security - kernel), 'security': sorted(security - kernel),
+            'kernel': sorted(kernel)}
+
+
+# --- Reboot ---------------------------------------------------------------
+
+def kernel_update_pending():
+    """1 when /boot holds a newer kernel of the running flavour, 0 when not, 2 unknown."""
+    try:
+        running = os.uname().release
+        match = re.fullmatch(r'\d+(?:\.\d+)+(?:[+~.][0-9a-zA-Z.]+)?(?:-\d+)?(-[a-zA-Z][a-zA-Z0-9_-]*)', running)
+        if match:
+            suffix = match.group(1)
+            same = lambda v: bool(re.fullmatch(r'\d+(?:\.\d+)+(?:[+~.][0-9a-zA-Z.]+)?(?:-\d+)?' + re.escape(suffix), v))
+        else:
+            match = re.fullmatch(r'\d+(?:\.\d+)+-\d+[a-zA-Z0-9_.+-]*\.(x86_64|aarch64|ppc64le|s390x)', running)
+            if not match:
+                return 2
+            suffix = '.' + match.group(1)
+            same = lambda v: v.endswith(suffix) and bool(re.fullmatch(r'\d[0-9a-zA-Z_.+-]*', v))
+        images = [p.name[len('vmlinuz-'):] for p in BOOT_DIR.glob('vmlinuz-*') if p.is_file()]
+        images = [v for v in images if same(v)]
+        if not images:
+            return 2
+        versions = sorted(set(images + [running]))
+        ordered = subprocess.run(['sort', '-V'], input='\n'.join(versions) + '\n', stdout=subprocess.PIPE,
+                                 universal_newlines=True, check=True, timeout=10,
+                                 env=dict(os.environ, LC_ALL='C')).stdout.split()
+        return int(ordered[-1] != running)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 2
+
+
+def reboot_marker(kind):
+    """1 when the package system asks for a reboot, 0 when not, 2 unknown."""
+    if kind == 'deb':
+        return int(REBOOT_MARKER.is_file())
+    if not DNF.exists():
+        return 2
+    try:
+        result = subprocess.run([str(DNF), '-q', '--disablerepo=*', 'needs-restarting', '-r'],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+                                timeout=60, env=dict(os.environ, LC_ALL='C'))
+    except (OSError, subprocess.SubprocessError):
+        return 2
+    if result.returncode == 0:
+        return 0
+    if result.returncode == 1 and 'reboot is required' in result.stdout.lower():
+        return 1
+    return 2
+
+
+def reboot_status(kind):
+    marker = reboot_marker(kind)
+    kernel = kernel_update_pending()
+    reasons = []
+    if marker == 1:
+        reasons.append('/run/reboot-required' if kind == 'deb' else 'needs-restarting')
+    if kernel == 1:
+        reasons.append('newer kernel installed')
+    if reasons:
+        return 1, ', '.join(reasons)
+    if marker == 2 and kernel == 2:
+        return 2, 'unknown'
+    return 0, ''
+
+
+# --- State ----------------------------------------------------------------
+
+def run(refresh=True, config=None):
+    """Run a check, write /run/zum/state.json and packages.json, return the state."""
+    config = common.effective(config or common.load_config())
+    previous = common.read_json(common.STATE, {}) or {}
+    state = {
+        'zum_version': common.VERSION, 'version_code': common.version_code(),
+        'communication': config['communication'], 'interval': config['interval'],
+        'interval_seconds': common.interval_seconds(config['interval']),
+        'regular': previous.get('regular', 0), 'security': previous.get('security', 0),
+        'kernel': previous.get('kernel', 0), 'reboot_required': 2, 'reboot_reason': '',
+        'checked_at': previous.get('checked_at', 0), 'valid': 0, 'error': '',
+    }
+    try:
+        kind = common.package_kind()
+        packages = check_apt(refresh) if kind == 'deb' else check_dnf(refresh)
+        state.update({group: len(packages[group]) for group in GROUPS})
+        state['reboot_required'], state['reboot_reason'] = reboot_status(kind)
+        state.update(valid=1, checked_at=int(time.time()))
+        common.write_json(common.PACKAGES, packages)
+    except Exception as exc:  # keep the previous counts; checked_at stays old
+        state['error'] = (str(exc) or exc.__class__.__name__)[:400]
+        try:
+            state['reboot_required'], state['reboot_reason'] = reboot_status(common.package_kind())
+        except common.ZumError:
+            pass
+    common.RUN.mkdir(mode=0o755, parents=True, exist_ok=True)
+    common.write_json(common.STATE, state)
+    return state

@@ -1,0 +1,513 @@
+{
+  "zabbix_export": {
+    "version": "7.0",
+    "template_groups": [
+      {
+        "uuid": "14c8172aa6d94da8a392db68d3f54892",
+        "name": "Templates/Operating systems"
+      }
+    ],
+    "templates": [
+      {
+        "uuid": "433140bbc0714879bbd6bfaf6d12b947",
+        "template": "zum-agent",
+        "name": "Zabbix Updates Monitor (Zabbix agent)",
+        "description": "Pending package updates reported by zum 0.1.0-1. The Zabbix agent reads the state (zum set communication zabbix-agent, UserParameter zum.raw). Do not link zum-agent and zum-trap to the same host.",
+        "vendor": {
+          "name": "G1n10L",
+          "version": "0.1.0-1"
+        },
+        "groups": [
+          {
+            "name": "Templates/Operating systems"
+          }
+        ],
+        "items": [
+          {
+            "uuid": "943a5610e1814a2b9b2ef15a0efcb01c",
+            "name": "ZUM: raw state",
+            "key": "zum.raw",
+            "history": "1d",
+            "trends": "0",
+            "value_type": "TEXT",
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ],
+            "delay": "5m"
+          },
+          {
+            "uuid": "8f3cc9911c6b48729aa069f76485c318",
+            "name": "ZUM: regular updates",
+            "type": "DEPENDENT",
+            "key": "zum.regular",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.regular"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ]
+          },
+          {
+            "uuid": "ff002c876de04ed6b98f7d23d8d3ebb5",
+            "name": "ZUM: security updates",
+            "type": "DEPENDENT",
+            "key": "zum.security",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.security"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ]
+          },
+          {
+            "uuid": "6e430850670f4933bae89438c84e727c",
+            "name": "ZUM: kernel updates",
+            "type": "DEPENDENT",
+            "key": "zum.kernel",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.kernel"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ]
+          },
+          {
+            "uuid": "a963d485a809428c9708e44feca945dd",
+            "name": "ZUM: reboot required",
+            "type": "DEPENDENT",
+            "key": "zum.reboot",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.reboot_required"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ],
+            "valuemap": {
+              "name": "ZUM reboot"
+            }
+          },
+          {
+            "uuid": "7ecf46b8750c492c8fcab9cdb66d8ba5",
+            "name": "ZUM: reboot reason",
+            "type": "DEPENDENT",
+            "key": "zum.reboot.reason",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "CHAR",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.reboot_reason"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ],
+            "trends": "0"
+          },
+          {
+            "uuid": "c08c4bcc026945b78aa70e5f6244b707",
+            "name": "ZUM: version on host",
+            "type": "DEPENDENT",
+            "key": "zum.version",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "CHAR",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.zum_version"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ],
+            "trends": "0"
+          },
+          {
+            "uuid": "1de7098bc6044095be9903ed9b1ec332",
+            "name": "ZUM: version code on host",
+            "type": "DEPENDENT",
+            "key": "zum.version.code",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.version_code"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ]
+          },
+          {
+            "uuid": "2460ce170a6041c29fc2bdcc15b79426",
+            "name": "ZUM: last check",
+            "type": "DEPENDENT",
+            "key": "zum.checked_at",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.checked_at"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ],
+            "units": "unixtime"
+          },
+          {
+            "uuid": "97540065e6f047beb122b1a340009939",
+            "name": "ZUM: updates status interval",
+            "type": "DEPENDENT",
+            "key": "zum.interval",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.interval_seconds"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ],
+            "units": "s"
+          },
+          {
+            "uuid": "d641baf835374d498224216819d6d112",
+            "name": "ZUM: last check valid",
+            "type": "DEPENDENT",
+            "key": "zum.valid",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.valid"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ],
+            "valuemap": {
+              "name": "ZUM check"
+            }
+          },
+          {
+            "uuid": "c04d63e28a204394b43a3418511c0d74",
+            "name": "ZUM: last check error",
+            "type": "DEPENDENT",
+            "key": "zum.error",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "TEXT",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.error"
+                ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ],
+            "trends": "0"
+          }
+        ],
+        "macros": [
+          {
+            "macro": "{$ZUM.VERSION}",
+            "value": "0.1.0-1",
+            "description": "zum version of this template."
+          },
+          {
+            "macro": "{$ZUM.VERSION.CODE}",
+            "value": "10001",
+            "description": "Numeric zum version of this template; compared with zum.version.code of the host."
+          },
+          {
+            "macro": "{$ZUM.CHECK.GRACE}",
+            "value": "86400",
+            "description": "Seconds allowed after the interval before the missing-check warning (24h)."
+          }
+        ],
+        "tags": [
+          {
+            "tag": "class",
+            "value": "os"
+          },
+          {
+            "tag": "target",
+            "value": "zum"
+          }
+        ],
+        "valuemaps": [
+          {
+            "uuid": "fe840888626c4d8792fe2ae72ba9c652",
+            "name": "ZUM reboot",
+            "mappings": [
+              {
+                "value": "0",
+                "newvalue": "No"
+              },
+              {
+                "value": "1",
+                "newvalue": "Required"
+              },
+              {
+                "value": "2",
+                "newvalue": "Unknown"
+              }
+            ]
+          },
+          {
+            "uuid": "4942cfe834d9471e908e8e4fb63b1a40",
+            "name": "ZUM check",
+            "mappings": [
+              {
+                "value": "0",
+                "newvalue": "Error"
+              },
+              {
+                "value": "1",
+                "newvalue": "OK"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "triggers": [
+      {
+        "uuid": "dc1ae5daab574423aeadbd4e41afa56f",
+        "expression": "last(/zum-agent/zum.regular)>0",
+        "name": "ZUM: regular updates available on {HOST.NAME}",
+        "priority": "INFO",
+        "description": "Packages waiting to be installed (regular). See: zum status.",
+        "tags": [
+          {
+            "tag": "component",
+            "value": "zum"
+          },
+          {
+            "tag": "zum",
+            "value": "regular"
+          }
+        ],
+        "opdata": "Packages: {ITEM.LASTVALUE1}"
+      },
+      {
+        "uuid": "959ca91fbefe439ea3b046f8a1f4ff0a",
+        "expression": "last(/zum-agent/zum.security)>0",
+        "name": "ZUM: security updates available on {HOST.NAME}",
+        "priority": "WARNING",
+        "description": "Security updates waiting to be installed. See: zum status.",
+        "tags": [
+          {
+            "tag": "component",
+            "value": "zum"
+          },
+          {
+            "tag": "zum",
+            "value": "security"
+          }
+        ],
+        "opdata": "Packages: {ITEM.LASTVALUE1}"
+      },
+      {
+        "uuid": "579c60cde9b84fd5bdc467ee04c879dc",
+        "expression": "last(/zum-agent/zum.kernel)>0",
+        "name": "ZUM: kernel update available on {HOST.NAME}",
+        "priority": "AVERAGE",
+        "description": "A new kernel is waiting to be installed. See: zum status.",
+        "tags": [
+          {
+            "tag": "component",
+            "value": "zum"
+          },
+          {
+            "tag": "zum",
+            "value": "kernel"
+          }
+        ],
+        "opdata": "Packages: {ITEM.LASTVALUE1}"
+      },
+      {
+        "uuid": "04268a3cd83e4cd9b365bb2cb40fde3d",
+        "expression": "last(/zum-agent/zum.reboot)=1 and length(last(/zum-agent/zum.reboot.reason))>=0",
+        "name": "ZUM: {HOST.NAME} requires a reboot",
+        "priority": "HIGH",
+        "description": "The package system asks for a reboot (/run/reboot-required, needs-restarting) or a newer kernel than the running one is installed.",
+        "tags": [
+          {
+            "tag": "component",
+            "value": "zum"
+          },
+          {
+            "tag": "zum",
+            "value": "reboot"
+          }
+        ],
+        "opdata": "Reason: {ITEM.LASTVALUE2}"
+      },
+      {
+        "uuid": "285951c4e1334c779cf398691abdb273",
+        "expression": "last(/zum-agent/zum.version.code)<>{$ZUM.VERSION.CODE}",
+        "name": "ZUM: template version differs from zum on {HOST.NAME}",
+        "priority": "WARNING",
+        "description": "The template is for zum {$ZUM.VERSION}; the host runs another version. Import the template from the same release as the package (/usr/share/zum/).",
+        "tags": [
+          {
+            "tag": "component",
+            "value": "zum"
+          },
+          {
+            "tag": "zum",
+            "value": "template"
+          }
+        ],
+        "opdata": "Host: {ITEM.LASTVALUE1}"
+      },
+      {
+        "uuid": "c592d70c9c17417286b49d89efe043fe",
+        "expression": "now()-last(/zum-agent/zum.checked_at)>last(/zum-agent/zum.interval)+{$ZUM.CHECK.GRACE}",
+        "name": "ZUM: no updates check on {HOST.NAME} for longer than the interval + 24h",
+        "priority": "WARNING",
+        "description": "The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. Check cron, zum status and /var/log/zum.log.",
+        "tags": [
+          {
+            "tag": "component",
+            "value": "zum"
+          },
+          {
+            "tag": "zum",
+            "value": "overdue"
+          }
+        ],
+        "opdata": "Last check: {ITEM.LASTVALUE1}"
+      }
+    ]
+  }
+}

@@ -1,0 +1,357 @@
+"""zum command line."""
+import os
+import sys
+import time
+
+import zum_common as common
+
+USAGE = """Usage: zum COMMAND
+
+Configuration:
+@GUI@  zum set communication zabbix-agent|trap    how the state reaches Zabbix
+  zum set hostname [NAME]                    host name in Zabbix (none: /etc/hostname)
+  zum set ip ADDRESS                         Zabbix server IPv4 address
+  zum set port [PORT]                        port (none: 10050 agent / 10051 trap)
+  zum set interval 1h|6h|12h|1d|5d|15d|30d   updates status interval
+  zum enable auto-upgrade                    upgrade zum from GitHub every 12h
+  zum disable [auto-upgrade]                 stop the automatic upgrade of zum
+
+Use:
+  zum status [--cached]   zum version and pending updates (fresh check as root)
+  zum version             installed version and the latest one on GitHub
+  zum upgrade             install the latest zum from GitHub
+  zum check               check now (and send to Zabbix in trap mode)
+  zum test                send the current state to Zabbix (trap mode)
+
+Service (checks on the interval, logs in the journal):
+  systemctl status zum            running? and the latest log lines
+  systemctl stop|start zum        stop / start the checks
+  systemctl disable|enable zum    start at boot off / on
+  journalctl -u zum               the whole log
+"""
+
+GUI_LINE = '  zum -gui                                   configuration form (like nmtui)\n'
+USAGE = USAGE.replace('@GUI@', GUI_LINE if common.VARIANT == 'zum-gui' else '')
+COLORS = {'regular': '94', 'security': '93', 'kernel': '38;5;208', 'reboot': '91', 'ok': '92', 'dim': '2'}
+TITLES = {'regular': 'Regular updates', 'security': 'Security updates', 'kernel': 'Kernel updates'}
+
+
+def color(text, name):
+    if not sys.stdout.isatty() or os.environ.get('TERM') == 'dumb' or os.environ.get('NO_COLOR'):
+        return text
+    return '\033[%sm%s\033[0m' % (COLORS[name], text)
+
+
+def require_root():
+    if os.geteuid() != 0:
+        raise common.ZumError('Run as root (sudo zum ...)')
+
+
+stamp = common.stamp
+
+
+def service_state():
+    """('active', 'enabled') of zum.service, or ('unknown', 'unknown') without systemd."""
+    import subprocess
+    try:
+        get = lambda what: subprocess.run(['systemctl', what, common.SERVICE], stdout=subprocess.PIPE,
+                                          stderr=subprocess.DEVNULL, universal_newlines=True).stdout.strip()
+        return get('is-active') or 'unknown', get('is-enabled') or 'unknown'
+    except OSError:
+        return 'unknown', 'unknown'
+
+
+def log(cron, *args):
+    if cron:
+        print(time.strftime('%Y-%m-%d %H:%M:%S'), *args, flush=True)
+    else:
+        print(*args, flush=True)
+
+
+# --- applying configuration -----------------------------------------------
+
+def apply(old, new, package=False):
+    """Save the configuration and bring the agent and the trapper in line with it."""
+    common.save_config(new)  # zum.service notices the change within 15 s
+    old_e, new_e = common.effective(old), common.effective(new)
+    changed = {k for k in common.KEYS if old_e.get(k) != new_e.get(k)}
+    if 'communication' in changed:  # switching mode applies every connection setting
+        changed = set(common.KEYS)
+    import zum_agent
+    if new_e['communication'] == 'agent':
+        if not zum_agent.installed():
+            if package:
+                if zum_agent.schedule_install():
+                    print('Zabbix agent will be installed in a moment, after the package installation ends '
+                          '(log: journalctl -u zum-agent-install).')
+                else:
+                    print('Zabbix agent is not installed: run "zum set communication zabbix-agent" afterwards.')
+                return
+            zum_agent.install()
+            changed = set(common.KEYS)
+        path, service = zum_agent.configure(new, changed)
+        print('Zabbix agent: %s (%s). Link the host to the "zum-agent" template.' % (service, path))
+    elif new_e['server'] and changed & {'communication', 'server', 'port', 'hostname'}:
+        import zum_sender
+        ok, message = zum_sender.publish(config=new)
+        print(('Trap test: OK (%s)' if ok else 'Trap test FAILED: %s') % message)
+
+
+def update(**values):
+    require_root()
+    old = common.load_config()
+    new = dict(old, **{k: str(v) for k, v in values.items()})
+    apply(old, new)
+    return new
+
+
+def cmd_set(args):
+    if not args:
+        raise common.ZumError('zum set communication|hostname|ip|port|interval VALUE')
+    what, rest = args[0].lower(), args[1:]
+    value = rest[0] if rest else None
+    if len(rest) > 1:
+        raise common.ZumError('Too many arguments')
+    if what == 'communication':
+        if value is None:
+            raise common.ZumError('zum set communication zabbix-agent|trap')
+        communication = common.normalize_communication(value)
+        old = common.load_config()
+        values = {'communication': communication}
+        # The port follows the communication unless it was set to something else.
+        if old.get('port') in ('', str(common.default_port(common.effective(old)['communication']))):
+            values['port'] = ''
+        update(**values)
+        print('Communication: ' + ('zabbix-agent' if communication == 'agent' else 'trap'))
+    elif what == 'hostname':
+        # Without a name: empty = always the name of this host (/etc/hostname).
+        name = common.validate_hostname(value) if value else ''
+        update(hostname=name)
+        print('Hostname: ' + (name or common.system_hostname() + ' (automatic, from /etc/hostname)'))
+    elif what == 'ip':
+        if value is None:
+            raise common.ZumError('zum set ip ADDRESS')
+        address = common.validate_ip(value)
+        update(server=address)
+        print('Zabbix server IP: ' + address)
+    elif what == 'port':
+        port = str(common.validate_port(value)) if value else ''
+        config = update(port=port)
+        print('Zabbix server port: %s' % common.effective(config)['port'])
+    elif what in ('interval', 'interwal'):
+        if value not in common.INTERVALS:
+            raise common.ZumError('Interval must be one of: ' + ', '.join(common.INTERVALS))
+        update(interval=value)
+        print('Updates status interval: %s' % value)
+    else:
+        raise common.ZumError('Unknown setting: ' + what)
+
+
+def cmd_auto_upgrade(enable, args):
+    if args and args[0].lower() not in ('auto-upgrade', 'autoupgrade', 'auto-update'):
+        raise common.ZumError('zum %s auto-upgrade' % ('enable' if enable else 'disable'))
+    update(auto_upgrade='yes' if enable else 'no')
+    print('ZUM auto update: ' + ('on, every %dh' % common.AUTO_UPGRADE_HOURS if enable else 'off'))
+
+
+def cmd_gui():
+    if common.VARIANT != 'zum-gui':
+        raise common.ZumError('the graphical mode is in the zum-gui package; zum is configured with "zum set ..."')
+    require_root()
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise common.ZumError('zum -gui needs a terminal')
+    import zum_tui
+    old = common.load_config()
+    form = dict(common.effective(old))
+    form['hostname'] = old.get('hostname', '')
+    result = zum_tui.run(form)
+    if result is None:
+        print('Configuration not saved.')
+        return 0
+    apply(old, dict(old, **result), package=os.environ.get('ZUM_IN_PACKAGE') == '1')
+    print('Configuration saved to %s.' % common.CONFIG)
+    return 0
+
+
+# --- use ------------------------------------------------------------------
+
+def run_check(refresh=True, cron=False):
+    import zum_check
+    import zum_sender
+    state = zum_check.run(refresh=refresh)
+    if state['valid']:
+        log(cron, 'Check OK: regular %(regular)s, security %(security)s, kernel %(kernel)s, reboot %(reboot_required)s' % state)
+    else:
+        log(cron, 'Check FAILED: ' + state['error'])
+    ok, message = zum_sender.publish(state)
+    if ok is False:
+        log(cron, 'Trap send FAILED: ' + message)
+    return state
+
+
+def github_line():
+    import zum_upgrade
+    try:
+        latest, newer = zum_upgrade.newer_available()
+    except common.ZumError as exc:
+        return color('cannot check GitHub: %s' % exc, 'dim')
+    if newer:
+        return color('newer version %s on GitHub: zum upgrade' % latest, 'security')
+    return color('up to date (GitHub: %s)' % latest, 'ok')
+
+
+def cmd_status(args):
+    cached = '--cached' in args
+    config = common.effective(common.load_config())
+    print('%s (%s) %s - %s' % (common.NAME, common.VARIANT, common.VERSION, github_line()))
+    if os.geteuid() == 0 and not cached:
+        print('Checking pending updates ...', flush=True)
+        state = run_check()
+    else:
+        state = common.read_json(common.STATE, {}) or {}
+        if not cached:
+            print(color('Not root: showing the last saved state.', 'dim'))
+    if config['communication'] == 'agent':
+        import zum_agent
+        agent = zum_agent.find_agent()
+        comm = 'zabbix-agent (%s, port %s)' % (agent[0] if agent else 'NOT INSTALLED', config['port'])
+    else:
+        sender = common.read_json(common.SENDER_STATUS, {}) or {}
+        last = ''
+        if sender:
+            last = ', last send %s %s' % ('OK' if sender.get('ok') else 'FAILED', stamp(sender.get('at')))
+        comm = 'trap -> %s:%s%s' % (config['server'] or '(no IP: zum set ip ...)', config['port'], last)
+    active, enabled = service_state()
+    service = '%s, start at boot %s' % (active, enabled)
+    print('Service:         ' + (color(service, 'ok') if active == 'active' else color(service + ' (systemctl start zum)', 'reboot')))
+    print('Communication:   ' + comm)
+    automatic = not common.load_config().get('hostname')
+    print('Hostname:        ' + config['hostname'] + (' (automatic, from /etc/hostname)' if automatic else ''))
+    print('Interval:        %s    ZUM auto update: %s' % (config['interval'], 'on (12h)' if config['auto_upgrade'] == 'yes' else 'off'))
+    valid = 'OK' if state.get('valid') else 'ERROR: ' + state.get('error', 'no data yet')
+    print('Last check:      %s (%s)' % (stamp(state.get('checked_at')), valid))
+    print()
+    packages = common.read_json(common.PACKAGES, {}) or {}
+    total = 0
+    for group in ('regular', 'security', 'kernel'):
+        count = state.get(group, 0)
+        total += count or 0
+        print(color('%-18s %d' % (TITLES[group] + ':', count or 0), group))
+        for name in packages.get(group, []):
+            print(color('    ' + name, group))
+    reboot = state.get('reboot_required', 2)
+    if reboot == 1:
+        print(color('Reboot required:   YES (%s)' % state.get('reboot_reason', ''), 'reboot'))
+    elif reboot == 0:
+        print('Reboot required:   no')
+    else:
+        print('Reboot required:   unknown')
+    if not total and reboot != 1 and state.get('valid'):
+        print(color('System is up to date.', 'ok'))
+    return 0
+
+
+def cmd_version():
+    print('%s (%s) %s' % (common.NAME, common.VARIANT, common.VERSION))
+    print(github_line())
+    return 0
+
+
+def cmd_upgrade(args):
+    require_root()
+    import zum_upgrade
+    cron = '--cron' in args
+    installed = zum_upgrade.upgrade(force='--force' in args)
+    log(cron, 'Upgraded zum to %s.' % installed if installed else 'zum %s is the latest version.' % common.VERSION)
+    return 0
+
+
+def cmd_test():
+    import zum_sender
+    ok, message = zum_sender.publish()
+    if ok is None:
+        print('Communication is zabbix-agent: Zabbix reads the state from the agent (key zum.raw).')
+        return 0
+    print(('Trap test: OK (%s)' if ok else 'Trap test FAILED: %s') % message)
+    return 0 if ok else 1
+
+
+# --- package scripts --------------------------------------------------------
+
+def cmd_init():
+    """Create the configuration at the first installation (never overwrites it)."""
+    require_root()
+    if common.CONFIG.exists():
+        return 0
+    import zum_agent
+    config = dict(common.DEFAULTS)  # hostname empty: the name of this host, read at every use
+    agent = zum_agent.find_agent()
+    if agent:
+        config['communication'] = 'agent'
+        active = (zum_agent.read_option(agent[1], 'ServerActive') or zum_agent.read_option(agent[1], 'Server') or '')
+        first = active.replace(';', ',').split(',')[0].strip().rsplit(':', 1)[0]
+        try:
+            config['server'] = common.validate_ip(first)
+        except common.ZumError:
+            pass
+    common.save_config(config)
+    return 0
+
+
+def cmd_agent_install(args):
+    require_root()
+    import zum_agent
+    zum_agent.install(wait='--wait' in args)
+    zum_agent.configure(common.load_config(), set(common.KEYS))
+    run_check(refresh=False)
+    print('Zabbix agent installed and configured for zum.')
+    return 0
+
+
+def main(argv):
+    try:
+        if not argv or argv[0] in ('-h', '--help', 'help'):
+            print(USAGE, end='')
+            return 0 if argv else 2
+        command, args = argv[0].lower(), argv[1:]
+        if command in ('-gui', '--gui', 'gui'):
+            return cmd_gui()
+        if command == 'set':
+            cmd_set(args)
+            return 0
+        if command in ('enable', 'disable'):
+            cmd_auto_upgrade(command == 'enable', args)
+            return 0
+        if command == 'status':
+            return cmd_status(args)
+        if command in ('version', '--version', '-v'):
+            return cmd_version()
+        if command == 'upgrade':
+            return cmd_upgrade(args)
+        if command == 'check':
+            require_root()
+            state = run_check(refresh='--no-refresh' not in args, cron='--cron' in args)
+            return 0 if state['valid'] else 1
+        if command == 'test':
+            return cmd_test()
+        if command == 'init':
+            return cmd_init()
+        if command == 'apply':
+            require_root()
+            config = common.load_config()
+            previous = dict(config)
+            apply(previous, config, package='--package' in args)
+            return 0
+        if command == 'daemon':
+            require_root()
+            import zum_daemon
+            return zum_daemon.main()
+        if command == 'agent-install':
+            return cmd_agent_install(args)
+        print('Unknown command: %s\n\n%s' % (argv[0], USAGE), end='', file=sys.stderr)
+        return 2
+    except common.ZumError as exc:
+        print('zum: ' + str(exc), file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130

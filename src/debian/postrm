@@ -1,0 +1,26 @@
+#!/bin/sh
+set -e
+# Switching to the other variant (zum <-> zum-gui): it keeps the configuration.
+[ ! -e /usr/share/zum/variant-@OTHER@ ] || exit 0
+case "$1" in
+    remove|purge)
+        rm -rf /run/zum
+        for config in /etc/zabbix/zabbix_agentd.conf /etc/zabbix/zabbix_agent2.conf; do
+            [ -f "$config" ] || continue
+            if grep -Fqx 'Include=/etc/zabbix/zum-agent.conf' "$config"; then
+                sed -i '\|^Include=/etc/zabbix/zum-agent.conf$|d' "$config"
+                restart=1
+            fi
+        done
+        rm -f /etc/zabbix/zum-agent.conf
+        if [ "${restart:-0}" = 1 ] && [ -d /run/systemd/system ]; then
+            for unit in zabbix-agent2.service zabbix-agent.service; do
+                if systemctl is-active --quiet "$unit"; then systemctl restart "$unit" || true; fi
+            done
+        fi
+        [ ! -d /run/systemd/system ] || systemctl daemon-reload || true
+        ;;
+esac
+if [ "$1" = purge ]; then
+    rm -rf /etc/zum
+fi

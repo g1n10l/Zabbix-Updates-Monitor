@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+"""Zabbix Updates Monitor (zum)."""
+import sys
+
+sys.path.insert(0, '/usr/lib/zum')
+import zum_cli  # noqa: E402
+
+sys.exit(zum_cli.main(sys.argv[1:]))

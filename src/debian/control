@@ -1,0 +1,14 @@
+Package: @NAME@
+Version: @VERSION@
+Section: admin
+Priority: optional
+Architecture: all
+Conflicts: @OTHER@
+Replaces: @OTHER@
+Depends: python3, python3-apt, apt, systemd
+Maintainer: G1n10L <8257298+g1n10l@users.noreply.github.com>
+Homepage: https://github.com/g1n10l/Zabbix-Updates-Monitor
+Description: @SUMMARY@
+ Checks automatically whether package updates are waiting (regular,
+ security, kernel) and whether the host needs a reboot, and reports
+ the state to Zabbix through the Zabbix agent or the trapper protocol.

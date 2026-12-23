@@ -1,0 +1,16 @@
+[Unit]
+Description=Zabbix Updates Monitor (zum)
+Documentation=https://github.com/g1n10l/Zabbix-Updates-Monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/zum daemon
+Restart=on-failure
+RestartSec=30
+# A check runs apt-get update / dnf makecache: allow it to finish on stop.
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

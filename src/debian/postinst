@@ -1,0 +1,28 @@
+#!/bin/sh
+set -e
+[ "$1" = configure ] || exit 0
+mkdir -p /etc/zum /run/zum
+chmod 755 /etc/zum /run/zum
+/usr/bin/zum init
+# begin gui
+# zum-gui: open the configuration form at the first installation, on a terminal.
+if [ -z "$2" ]; then
+  if (: </dev/tty) 2>/dev/null; then
+    ZUM_IN_PACKAGE=1 /usr/bin/zum -gui </dev/tty >/dev/tty 2>&1 || true
+  else
+    echo 'No terminal for the configuration form: defaults saved, run zum -gui later.'
+  fi
+fi
+# end gui
+ZUM_IN_PACKAGE=1 /usr/bin/zum apply --package || true
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    if [ -z "$2" ]; then
+        # First installation: start now and at boot (systemctl disable zum turns that off).
+        systemctl enable --now zum.service >/dev/null 2>&1 || true
+    else
+        # Upgrade: keep the choice of the administrator (stopped / disabled stays so).
+        systemctl try-restart zum.service || true
+    fi
+fi
+echo '@NAME@ installed. Configure: @CONFIGURE@; state: zum status'
