@@ -172,17 +172,23 @@ def cmd_setup():
 
 # --- use ------------------------------------------------------------------
 
-def run_check(refresh=True, cron=False):
+def run_check(refresh=True, cron=False, quiet=False):
+    """quiet (zum status): no summary line, the counts follow below anyway."""
     import zum_check
     import zum_sender
     state = zum_check.run(refresh=refresh)
-    if state['valid']:
+    if quiet:
+        pass
+    elif state['valid']:
         log(cron, 'Check OK: regular %(regular)s, security %(security)s, kernel %(kernel)s, reboot %(reboot_required)s' % state)
     else:
         log(cron, 'Check FAILED: ' + state['error'])
     ok, message = zum_sender.publish(state)
-    if ok is False:
-        log(cron, 'Trap send FAILED: ' + message)
+    failed = 'Trap send FAILED: ' + message if ok is False else ''
+    if quiet:
+        return state, failed
+    if failed:
+        log(cron, failed)
     return state
 
 
@@ -202,8 +208,11 @@ def cmd_status(args):
     config = common.effective(common.load_config())
     print('%s (zum) %s - %s' % (common.NAME, common.VERSION, github_line()))
     if os.geteuid() == 0 and not cached:
-        print('Checking pending updates ...', flush=True)
-        state = run_check()
+        print('Checking pending updates ... ', end='', flush=True)
+        state, failed = run_check(quiet=True)
+        print(color('OK', 'ok') if state.get('valid') else color('FAILED', 'reboot'), flush=True)
+        if failed:
+            print(failed, flush=True)
     else:
         state = common.read_json(common.STATE, {}) or {}
         if not cached:

@@ -284,10 +284,10 @@ class Cli(unittest.TestCase):
     def setUp(self):
         reset()
 
-    def run_cli(self, *args):
+    def run_cli(self, *args, publish=(True, 'processed: 1')):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(os, 'geteuid', return_value=0), contextlib.redirect_stdout(out), \
-                mock.patch.object(zum_sender, 'publish', return_value=(True, 'processed: 1')), \
+                mock.patch.object(zum_sender, 'publish', return_value=publish), \
                 contextlib.redirect_stderr(err):
             code = zum_cli.main(list(args))
         return code, out.getvalue(), err.getvalue()
@@ -364,6 +364,22 @@ class Cli(unittest.TestCase):
         with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)):
             out = self.run_cli('status', '--cached')[1]
         self.assertIn('ZUM auto update: on (interval 12h)\n', out)
+
+    def test_status_check_line(self):
+        """zum status: "Checking pending updates ... OK", no separate "Check OK: ..." summary."""
+        common.RUN.mkdir(parents=True)
+        state = {'valid': 1, 'checked_at': 1, 'regular': 2, 'security': 0, 'kernel': 0, 'reboot_required': 0}
+        with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)), \
+                mock.patch.object(zum_check, 'run', return_value=state):
+            out = self.run_cli('status', publish=(False, 'processed: 0; failed: 1'))[1]
+        self.assertIn('Checking pending updates ... OK\nTrap send FAILED: processed: 0; failed: 1\n', out)
+        self.assertNotIn('Check OK', out)
+        failed = dict(state, valid=0, error='apt broken')
+        with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)), \
+                mock.patch.object(zum_check, 'run', return_value=failed):
+            out = self.run_cli('status')[1]
+        self.assertIn('Checking pending updates ... FAILED\n', out)
+        self.assertIn('ERROR: apt broken', out)
 
     def test_needs_root(self):
         with mock.patch.object(os, 'geteuid', return_value=1000), contextlib.redirect_stderr(io.StringIO()) as err:
