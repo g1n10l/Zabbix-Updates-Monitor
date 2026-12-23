@@ -1,5 +1,8 @@
-#!/usr/bin/python3 -I
-"""Zabbix Updates Monitor (zum)."""
+#!/usr/bin/python3 -IB
+"""Zabbix Updates Monitor (zum).
+
+-B: no __pycache__, so an upgraded module is never shadowed by old bytecode.
+"""
 import sys
 
 sys.path.insert(0, '/usr/lib/zum')

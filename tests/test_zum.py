@@ -527,6 +527,22 @@ class Packages(unittest.TestCase):
         scripts = {m.name[2:]: control.extractfile(m).read().decode() for m in control.getmembers() if m.isfile()}
         return scripts, {m.name[2:]: payload.extractfile(m).read() for m in payload.getmembers() if m.isfile()}
 
+    def test_deb_mtimes(self):
+        """A constant mtime let old __pycache__ bytecode run instead of the upgraded module."""
+        import runpy
+        import tarfile
+        build = runpy.run_path(str(ROOT / 'build' / 'build.py'))
+        out = Path(tempfile.mkdtemp(prefix='zum-out-'))
+        build['build_deb'].__globals__['OUT'] = out
+        data, pos = build['build_deb']().read_bytes(), 8
+        while pos < len(data):
+            header = data[pos:pos + 60]
+            size = int(header[48:58])
+            if header[:16].decode().strip().rstrip('/') == 'data.tar.gz':
+                payload = tarfile.open(fileobj=io.BytesIO(data[pos + 60:pos + 60 + size]))
+                self.assertTrue(all(m.mtime > 1700000000 for m in payload.getmembers()))
+            pos += 60 + size + size % 2
+
     def test_packages(self):
         import runpy
         import shutil
@@ -546,6 +562,9 @@ class Packages(unittest.TestCase):
         self.assertIn('systemctl enable --now zum.service', scripts['postinst'])
         self.assertIn('systemctl try-restart zum.service', scripts['postinst'])
         self.assertIn('systemctl disable --now zum.service', scripts['prerm'])
+        self.assertIn('rm -rf /usr/lib/zum/__pycache__', scripts['postinst'])
+        self.assertIn('/usr/lib/zum/__pycache__', scripts['postrm'])
+        self.assertTrue(files['usr/bin/zum'].startswith(b'#!/usr/bin/python3 -IB\n'), 'no bytecode cache')
         for name in ('postinst', 'prerm', 'postrm'):
             self.assertNotIn('@', scripts[name])
             subprocess.run(['sh', '-n'], input=scripts[name].encode(), check=True)

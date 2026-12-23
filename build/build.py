@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
@@ -49,6 +50,11 @@ def templates():
 
 # --- DEB (built with the standard library: no dpkg-deb needed) ------------
 
+# Real modification times: Python validates cached bytecode by source mtime and size,
+# so files with a constant mtime could keep running the previous version's code.
+MTIME = int(os.environ.get('SOURCE_DATE_EPOCH') or time.time())
+
+
 def tar_gz(files):
     raw = io.BytesIO()
     dirs = set()
@@ -60,11 +66,11 @@ def tar_gz(files):
     with tarfile.open(fileobj=raw, mode='w', format=tarfile.GNU_FORMAT) as tar:
         for name in sorted(dirs, key=lambda d: (d.count('/'), d)):
             info = tarfile.TarInfo('./' + name)
-            info.type, info.mode, info.mtime, info.uid, info.gid = tarfile.DIRTYPE, 0o755, 0, 0, 0
+            info.type, info.mode, info.mtime, info.uid, info.gid = tarfile.DIRTYPE, 0o755, MTIME, 0, 0
             tar.addfile(info)
         for name, (content, mode) in sorted(files.items()):
             info = tarfile.TarInfo('./' + name)
-            info.mode, info.mtime, info.uid, info.gid, info.size = mode, 0, 0, 0, len(content)
+            info.mode, info.mtime, info.uid, info.gid, info.size = mode, MTIME, 0, 0, len(content)
             tar.addfile(info, io.BytesIO(content))
     out = io.BytesIO()
     with gzip.GzipFile(fileobj=out, mode='wb', mtime=0) as stream:

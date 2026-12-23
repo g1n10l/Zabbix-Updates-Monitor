@@ -2,7 +2,7 @@
 set -e
 case "$1" in
     remove|purge)
-        rm -rf /run/zum
+        rm -rf /run/zum /usr/lib/zum/__pycache__
         for config in /etc/zabbix/zabbix_agentd.conf /etc/zabbix/zabbix_agent2.conf; do
             [ -f "$config" ] || continue
             if grep -Fqx 'Include=/etc/zabbix/zum-agent.conf' "$config"; then

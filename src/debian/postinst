@@ -1,6 +1,8 @@
 #!/bin/sh
 set -e
 [ "$1" = configure ] || exit 0
+# Bytecode left by older versions must not shadow the new modules.
+rm -rf /usr/lib/zum/__pycache__
 mkdir -p /etc/zum /run/zum
 chmod 755 /etc/zum /run/zum
 /usr/bin/zum init

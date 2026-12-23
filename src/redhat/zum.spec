@@ -27,6 +27,8 @@ install -m644 zum-agent.json zum-trap.json %{buildroot}/usr/share/zum/
 install -Dm644 zum.service %{buildroot}%{_unitdir}/zum.service
 
 %post
+# Bytecode left by older versions must not shadow the new modules.
+rm -rf /usr/lib/zum/__pycache__
 mkdir -p /etc/zum /run/zum
 chmod 755 /etc/zum /run/zum
 /usr/bin/zum init
@@ -46,7 +48,7 @@ echo 'zum installed. Configure: zum setup (or zum set ...); state: zum status'
 %preun
 if [ "$1" -eq 0 ]; then
     [ ! -d /run/systemd/system ] || systemctl disable --now zum.service >/dev/null 2>&1 || :
-    rm -rf /run/zum
+    rm -rf /run/zum /usr/lib/zum/__pycache__
     restart=0
     for config in /etc/zabbix/zabbix_agentd.conf /etc/zabbix/zabbix_agent2.conf; do
         [ -f "$config" ] || continue
