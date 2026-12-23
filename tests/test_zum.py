@@ -522,6 +522,9 @@ class Templates(unittest.TestCase):
             if kind == 'trap':
                 self.assertTrue(macros['{$ZUM.TRAPPER.HOSTS}'])
             priorities = {}
+            names = {trig['tags'][1]['value']: trig.get('event_name', '') for trig in data['triggers']}
+            for group in ('regular', 'security', 'kernel'):
+                self.assertEqual(names[group], 'ZUM: %s updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install' % group)
             for trig in data['triggers']:
                 for ref in re.findall(r'/([^/]+)/([a-z_.]+)\)', trig['expression']):
                     self.assertEqual(ref[0], 'zum-' + kind)

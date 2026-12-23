@@ -35,12 +35,16 @@ def dependent(template, key, name, path, value_type='UNSIGNED', units='', valuem
     return item
 
 
-def trigger(template, ident, expression, name, priority, description, opdata='', manual_close=False):
+def trigger(template, ident, expression, name, priority, description, opdata='', manual_close=False, event_name=''):
     result = {'uuid': uid(template, 'trigger', ident), 'expression': expression, 'name': name,
               'priority': priority, 'description': description,
               'tags': [{'tag': 'component', 'value': 'zum'}, {'tag': 'zum', 'value': ident}]}
     if opdata:
         result['opdata'] = opdata
+    if event_name:
+        # Problem name with the type and the number of packages when the problem started;
+        # opdata keeps showing the current number.
+        result['event_name'] = event_name
     if manual_close:
         result['manual_close'] = 'YES'
     return result
@@ -72,11 +76,14 @@ def template(kind):
     t = '/' + name + '/'
     triggers = [
         trigger(name, 'regular', 'last(%szum.regular)>0' % t, 'ZUM: regular updates available on {HOST.NAME}',
-                'INFO', 'Packages waiting to be installed (regular). See: zum status.', 'Packages: {ITEM.LASTVALUE1}'),
+                'INFO', 'Packages waiting to be installed (regular). See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
+                event_name='ZUM: regular updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
         trigger(name, 'security', 'last(%szum.security)>0' % t, 'ZUM: security updates available on {HOST.NAME}',
-                'WARNING', 'Security updates waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}'),
+                'WARNING', 'Security updates waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
+                event_name='ZUM: security updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
         trigger(name, 'kernel', 'last(%szum.kernel)>0' % t, 'ZUM: kernel update available on {HOST.NAME}',
-                'AVERAGE', 'A new kernel is waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}'),
+                'AVERAGE', 'A new kernel is waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
+                event_name='ZUM: kernel updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install'),
         trigger(name, 'reboot', 'last(%szum.reboot)=1' % t, 'ZUM: {HOST.NAME} requires a reboot',
                 'HIGH', 'The package system asks for a reboot (/run/reboot-required, needs-restarting) or a newer '
                 'kernel than the running one is installed.', 'Reason: {ITEM.LASTVALUE2}'),
@@ -87,7 +94,7 @@ def template(kind):
         trigger(name, 'overdue', 'now()-last(%szum.checked_at)>last(%szum.interval)+{$ZUM.CHECK.GRACE}' % (t, t),
                 'ZUM: no updates check on {HOST.NAME} for longer than the interval + 24h', 'WARNING',
                 'The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. '
-                'Check cron, zum status and /var/log/zum.log.', 'Last check: {ITEM.LASTVALUE1}'),
+                'Check systemctl status zum, zum status and journalctl -u zum.', 'Last check: {ITEM.LASTVALUE1}'),
     ]
     triggers[3]['expression'] = 'last(%szum.reboot)=1 and length(last(%szum.reboot.reason))>=0' % (t, t)
     macros = [

@@ -12,10 +12,10 @@
         "uuid": "433140bbc0714879bbd6bfaf6d12b947",
         "template": "zum-agent",
         "name": "Zabbix Updates Monitor (Zabbix agent)",
-        "description": "Pending package updates reported by zum 0.1.0-8. The Zabbix agent reads the state (zum set communication zabbix-agent, UserParameter zum.raw). Do not link zum-agent and zum-trap to the same host.",
+        "description": "Pending package updates reported by zum 0.1.0-9. The Zabbix agent reads the state (zum set communication zabbix-agent, UserParameter zum.raw). Do not link zum-agent and zum-trap to the same host.",
         "vendor": {
           "name": "G1n10L",
-          "version": "0.1.0-8"
+          "version": "0.1.0-9"
         },
         "groups": [
           {
@@ -339,12 +339,12 @@
         "macros": [
           {
             "macro": "{$ZUM.VERSION}",
-            "value": "0.1.0-8",
+            "value": "0.1.0-9",
             "description": "zum version of this template."
           },
           {
             "macro": "{$ZUM.VERSION.CODE}",
-            "value": "10008",
+            "value": "10009",
             "description": "Numeric zum version of this template; compared with zum.version.code of the host."
           },
           {
@@ -416,7 +416,8 @@
             "value": "regular"
           }
         ],
-        "opdata": "Packages: {ITEM.LASTVALUE1}"
+        "opdata": "Packages: {ITEM.LASTVALUE1}",
+        "event_name": "ZUM: regular updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
       },
       {
         "uuid": "959ca91fbefe439ea3b046f8a1f4ff0a",
@@ -434,7 +435,8 @@
             "value": "security"
           }
         ],
-        "opdata": "Packages: {ITEM.LASTVALUE1}"
+        "opdata": "Packages: {ITEM.LASTVALUE1}",
+        "event_name": "ZUM: security updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
       },
       {
         "uuid": "579c60cde9b84fd5bdc467ee04c879dc",
@@ -452,7 +454,8 @@
             "value": "kernel"
           }
         ],
-        "opdata": "Packages: {ITEM.LASTVALUE1}"
+        "opdata": "Packages: {ITEM.LASTVALUE1}",
+        "event_name": "ZUM: kernel updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install"
       },
       {
         "uuid": "04268a3cd83e4cd9b365bb2cb40fde3d",
@@ -495,7 +498,7 @@
         "expression": "now()-last(/zum-agent/zum.checked_at)>last(/zum-agent/zum.interval)+{$ZUM.CHECK.GRACE}",
         "name": "ZUM: no updates check on {HOST.NAME} for longer than the interval + 24h",
         "priority": "WARNING",
-        "description": "The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. Check cron, zum status and /var/log/zum.log.",
+        "description": "The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. Check systemctl status zum, zum status and journalctl -u zum.",
         "tags": [
           {
             "tag": "component",
