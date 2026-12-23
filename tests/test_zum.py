@@ -349,7 +349,8 @@ class Cli(unittest.TestCase):
         with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)):
             code, out, _ = self.run_cli('status', '--cached')
         self.assertEqual(code, 0)
-        self.assertIn('vim 2', out)
+        self.assertNotIn('vim 2', out, 'zum status shows counts only, no package list')
+        self.assertRegex(out, r'Regular updates:\s+1\n')
         self.assertIn('Reboot required:   YES', out)
         lines = out.splitlines()
         self.assertTrue(any(l.startswith('Interval:        ') for l in lines))

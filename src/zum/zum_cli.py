@@ -229,14 +229,11 @@ def cmd_status(args):
     valid = 'OK' if state.get('valid') else 'ERROR: ' + state.get('error', 'no data yet')
     print('Last check:      %s (%s)' % (stamp(state.get('checked_at')), valid))
     print()
-    packages = common.read_json(common.PACKAGES, {}) or {}
     total = 0
-    for group in ('regular', 'security', 'kernel'):
+    for group in ('regular', 'security', 'kernel'):  # counts only, no package lists
         count = state.get(group, 0)
         total += count or 0
         print(color('%-18s %d' % (TITLES[group] + ':', count or 0), group))
-        for name in packages.get(group, []):
-            print(color('    ' + name, group))
     reboot = state.get('reboot_required', 2)
     if reboot == 1:
         print(color('Reboot required:   YES (%s)' % state.get('reboot_reason', ''), 'reboot'))
