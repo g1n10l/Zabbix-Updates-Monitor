@@ -12,10 +12,10 @@
         "uuid": "02133b36023c4b208898e95e44651520",
         "template": "zum-trap",
         "name": "Zabbix Updates Monitor (trap)",
-        "description": "Pending package updates reported by zum 0.1.0-1. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
+        "description": "Pending package updates reported by zum 0.1.0-2. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
         "vendor": {
           "name": "G1n10L",
-          "version": "0.1.0-1"
+          "version": "0.1.0-2"
         },
         "groups": [
           {
@@ -340,12 +340,12 @@
         "macros": [
           {
             "macro": "{$ZUM.VERSION}",
-            "value": "0.1.0-1",
+            "value": "0.1.0-2",
             "description": "zum version of this template."
           },
           {
             "macro": "{$ZUM.VERSION.CODE}",
-            "value": "10001",
+            "value": "10002",
             "description": "Numeric zum version of this template; compared with zum.version.code of the host."
           },
           {
