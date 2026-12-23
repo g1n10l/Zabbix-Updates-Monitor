@@ -15,7 +15,7 @@ Configuration:
   zum set port [PORT]                        port (none: 10050 agent / 10051 trap)
   zum set interval 1h|6h|12h|1d|5d|15d|30d   updates status interval
   zum enable auto-upgrade                    upgrade zum from GitHub every 12h
-  zum disable [auto-upgrade]                 stop the automatic upgrade of zum
+  zum disable auto-upgrade                   stop the automatic upgrade of zum
 
 Use:
   zum status [--cached]   zum version and pending updates (fresh check as root)
@@ -147,8 +147,8 @@ def cmd_set(args):
 
 
 def cmd_auto_upgrade(enable, args):
-    if args and args[0].lower() not in ('auto-upgrade', 'autoupgrade', 'auto-update'):
-        raise common.ZumError('zum %s auto-upgrade' % ('enable' if enable else 'disable'))
+    if not args or args[0].lower() not in ('auto-upgrade', 'autoupgrade', 'auto-update'):
+        raise common.ZumError('usage: zum %s auto-upgrade' % ('enable' if enable else 'disable'))
     update(auto_upgrade='yes' if enable else 'no')
     print('ZUM auto update: ' + ('on (interval %dh)' % common.AUTO_UPGRADE_HOURS if enable else 'off'))
 
