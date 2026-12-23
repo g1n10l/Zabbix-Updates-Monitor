@@ -12,10 +12,10 @@
         "uuid": "433140bbc0714879bbd6bfaf6d12b947",
         "template": "zum-agent",
         "name": "Zabbix Updates Monitor (Zabbix agent)",
-        "description": "Pending package updates reported by zum 0.1.0-9. The Zabbix agent reads the state (zum set communication zabbix-agent, UserParameter zum.raw). Do not link zum-agent and zum-trap to the same host.",
+        "description": "Pending package updates reported by zum 0.1.0-10. The Zabbix agent reads the state (zum set communication zabbix-agent, UserParameter zum.raw). Do not link zum-agent and zum-trap to the same host.",
         "vendor": {
           "name": "G1n10L",
-          "version": "0.1.0-9"
+          "version": "0.1.0-10"
         },
         "groups": [
           {
@@ -339,12 +339,12 @@
         "macros": [
           {
             "macro": "{$ZUM.VERSION}",
-            "value": "0.1.0-9",
+            "value": "0.1.0-10",
             "description": "zum version of this template."
           },
           {
             "macro": "{$ZUM.VERSION.CODE}",
-            "value": "10009",
+            "value": "10010",
             "description": "Numeric zum version of this template; compared with zum.version.code of the host."
           },
           {
@@ -460,7 +460,7 @@
       {
         "uuid": "04268a3cd83e4cd9b365bb2cb40fde3d",
         "expression": "last(/zum-agent/zum.reboot)=1 and length(last(/zum-agent/zum.reboot.reason))>=0",
-        "name": "ZUM: {HOST.NAME} requires a reboot",
+        "name": "ZUM: reboot required",
         "priority": "HIGH",
         "description": "The package system asks for a reboot (/run/reboot-required, needs-restarting) or a newer kernel than the running one is installed.",
         "tags": [
@@ -478,7 +478,7 @@
       {
         "uuid": "285951c4e1334c779cf398691abdb273",
         "expression": "last(/zum-agent/zum.version.code)<>{$ZUM.VERSION.CODE}",
-        "name": "ZUM: template version differs from zum on {HOST.NAME}",
+        "name": "ZUM: template version differs from zum",
         "priority": "WARNING",
         "description": "The template is for zum {$ZUM.VERSION}; the host runs another version. Import the template from the same release as the package (/usr/share/zum/).",
         "tags": [
@@ -496,7 +496,7 @@
       {
         "uuid": "c592d70c9c17417286b49d89efe043fe",
         "expression": "now()-last(/zum-agent/zum.checked_at)>last(/zum-agent/zum.interval)+{$ZUM.CHECK.GRACE}",
-        "name": "ZUM: no updates check on {HOST.NAME} for longer than the interval + 24h",
+        "name": "ZUM: no updates check for longer than the interval + 24h",
         "priority": "WARNING",
         "description": "The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. Check systemctl status zum, zum status and journalctl -u zum.",
         "tags": [

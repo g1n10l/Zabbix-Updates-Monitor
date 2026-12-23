@@ -523,6 +523,9 @@ class Templates(unittest.TestCase):
                 self.assertTrue(macros['{$ZUM.TRAPPER.HOSTS}'])
             priorities = {}
             names = {trig['tags'][1]['value']: trig.get('event_name', '') for trig in data['triggers']}
+            others = [trig['name'] for trig in data['triggers'] if trig['tags'][1]['value'] in ('reboot', 'template', 'overdue')]
+            self.assertEqual(len(others), 3)
+            self.assertFalse([n for n in others if '{HOST' in n], 'no host name in the other triggers')
             for group in ('regular', 'security', 'kernel'):
                 self.assertEqual(names[group], 'ZUM: %s updates on {HOST.NAME}: {ITEM.LASTVALUE1} packages to install' % group)
             for trig in data['triggers']:
