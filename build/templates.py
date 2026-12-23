@@ -96,13 +96,13 @@ def template(kind):
                 'Upgrade zum', 'WARNING',
                 'The host runs an older zum than this template ({$ZUM.VERSION}). Run zum upgrade on the host '
                 '(or zum enable auto-upgrade).', 'Host: {ITEM.LASTVALUE3}, template: {$ZUM.VERSION}',
-                event_name='Upgrade zum {ITEM.LASTVALUE2}'),
+                event_name='Upgrade zum to {ITEM.LASTVALUE2}'),
         trigger(name, 'template', 'last(%szum.version.code)>{$ZUM.VERSION.CODE}' % t,
                 'Upgrade zum template', 'WARNING',
                 'The host runs a newer zum than this template ({$ZUM.VERSION}). Import the template of the new '
                 'release (template/zum-%s.json on GitHub, /usr/share/zum/ on the host).' % kind,
                 'Host: {ITEM.LASTVALUE3}, template: {$ZUM.VERSION}',
-                event_name='Upgrade zum template {ITEM.LASTVALUE2}'),
+                event_name='Upgrade zum template to {ITEM.LASTVALUE2}'),
         trigger(name, 'overdue', 'now()-last(%szum.checked_at)>last(%szum.interval)+{$ZUM.CHECK.GRACE}' % (t, t),
                 'No updates check for longer than the interval + 24h', 'WARNING',
                 'The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. '

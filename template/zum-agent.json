@@ -12,10 +12,10 @@
         "uuid": "433140bbc0714879bbd6bfaf6d12b947",
         "template": "zum-agent",
         "name": "Zabbix Updates Monitor (Zabbix agent)",
-        "description": "Pending package updates reported by zum 0.1.0-13. The Zabbix agent reads the state (zum set communication zabbix-agent, UserParameter zum.raw). Do not link zum-agent and zum-trap to the same host.",
+        "description": "Pending package updates reported by zum 0.1.0-14. The Zabbix agent reads the state (zum set communication zabbix-agent, UserParameter zum.raw). Do not link zum-agent and zum-trap to the same host.",
         "vendor": {
           "name": "G1n10L",
-          "version": "0.1.0-13"
+          "version": "0.1.0-14"
         },
         "groups": [
           {
@@ -368,12 +368,12 @@
         "macros": [
           {
             "macro": "{$ZUM.VERSION}",
-            "value": "0.1.0-13",
+            "value": "0.1.0-14",
             "description": "zum version of this template."
           },
           {
             "macro": "{$ZUM.VERSION.CODE}",
-            "value": "10013",
+            "value": "10014",
             "description": "Numeric zum version of this template; compared with zum.version.code of the host."
           },
           {
@@ -521,7 +521,7 @@
           }
         ],
         "opdata": "Host: {ITEM.LASTVALUE3}, template: {$ZUM.VERSION}",
-        "event_name": "Upgrade zum {ITEM.LASTVALUE2}"
+        "event_name": "Upgrade zum to {ITEM.LASTVALUE2}"
       },
       {
         "uuid": "285951c4e1334c779cf398691abdb273",
@@ -540,7 +540,7 @@
           }
         ],
         "opdata": "Host: {ITEM.LASTVALUE3}, template: {$ZUM.VERSION}",
-        "event_name": "Upgrade zum template {ITEM.LASTVALUE2}"
+        "event_name": "Upgrade zum template to {ITEM.LASTVALUE2}"
       },
       {
         "uuid": "c592d70c9c17417286b49d89efe043fe",

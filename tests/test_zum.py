@@ -556,8 +556,8 @@ class Templates(unittest.TestCase):
             self.assertEqual(priorities, {'regular': 'INFO', 'security': 'WARNING', 'kernel': 'AVERAGE',
                                           'reboot': 'HIGH', 'upgrade': 'WARNING', 'template': 'WARNING',
                                           'overdue': 'WARNING'})
-            self.assertEqual(names['upgrade'], 'Upgrade zum {ITEM.LASTVALUE2}')
-            self.assertEqual(names['template'], 'Upgrade zum template {ITEM.LASTVALUE2}')
+            self.assertEqual(names['upgrade'], 'Upgrade zum to {ITEM.LASTVALUE2}')
+            self.assertEqual(names['template'], 'Upgrade zum template to {ITEM.LASTVALUE2}')
             by = {trig['tags'][1]['value']: trig for trig in data['triggers']}
             for ident, op in (('upgrade', '<'), ('template', '>')):
                 refs = re.findall(r'/zum-%s/([a-z_.]+)\)' % kind, by[ident]['expression'])
