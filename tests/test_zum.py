@@ -351,6 +351,15 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('vim 2', out)
         self.assertIn('Reboot required:   YES', out)
+        lines = out.splitlines()
+        self.assertTrue(any(l.startswith('Interval:        ') for l in lines))
+        self.assertTrue(any(l.startswith('ZUM auto update: ') for l in lines), 'own line below Interval')
+        index = next(i for i, l in enumerate(lines) if l.startswith('Interval:'))
+        self.assertTrue(lines[index + 1].startswith('ZUM auto update: '))
+        common.save_config(dict(common.DEFAULTS, auto_upgrade='yes'))
+        with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)):
+            out = self.run_cli('status', '--cached')[1]
+        self.assertIn('ZUM auto update: on (interval 12h)\n', out)
 
     def test_needs_root(self):
         with mock.patch.object(os, 'geteuid', return_value=1000), contextlib.redirect_stderr(io.StringIO()) as err:

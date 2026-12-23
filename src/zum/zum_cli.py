@@ -150,7 +150,7 @@ def cmd_auto_upgrade(enable, args):
     if args and args[0].lower() not in ('auto-upgrade', 'autoupgrade', 'auto-update'):
         raise common.ZumError('zum %s auto-upgrade' % ('enable' if enable else 'disable'))
     update(auto_upgrade='yes' if enable else 'no')
-    print('ZUM auto update: ' + ('on, every %dh' % common.AUTO_UPGRADE_HOURS if enable else 'off'))
+    print('ZUM auto update: ' + ('on (interval %dh)' % common.AUTO_UPGRADE_HOURS if enable else 'off'))
 
 
 def cmd_setup():
@@ -224,7 +224,8 @@ def cmd_status(args):
     print('Communication:   ' + comm)
     automatic = not common.load_config().get('hostname')
     print('Hostname:        ' + config['hostname'] + (' (automatic, from /etc/hostname)' if automatic else ''))
-    print('Interval:        %s    ZUM auto update: %s' % (config['interval'], 'on (12h)' if config['auto_upgrade'] == 'yes' else 'off'))
+    print('Interval:        ' + config['interval'])
+    print('ZUM auto update: ' + ('on (interval %dh)' % common.AUTO_UPGRADE_HOURS if config['auto_upgrade'] == 'yes' else 'off'))
     valid = 'OK' if state.get('valid') else 'ERROR: ' + state.get('error', 'no data yet')
     print('Last check:      %s (%s)' % (stamp(state.get('checked_at')), valid))
     print()
