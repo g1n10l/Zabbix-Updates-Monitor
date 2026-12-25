@@ -45,8 +45,7 @@ def trigger(template, ident, expression, name, priority, description, opdata='',
     if opdata:
         result['opdata'] = opdata
     if event_name:
-        # Problem name with the type and the number of packages when the problem started;
-        # opdata keeps showing the current number.
+        # Problem name with the number of packages; see waiting() for how it follows a change.
         result['event_name'] = event_name
     if manual_close:
         result['manual_close'] = 'YES'
@@ -79,14 +78,22 @@ def template(kind):
              dependent(name, 'zum.valid', 'ZUM: last check valid', '$.valid', valuemap='ZUM check'),
              dependent(name, 'zum.error', 'ZUM: last check error', '$.error', 'TEXT', history='30d')]
     t = '/' + name + '/'
+
+    def waiting(key):
+        """Packages are waiting. Zabbix fixes a problem name when the problem opens, so a changed
+        number makes the expression false once (the old problem closes); nodata(), recalculated by
+        Zabbix every 30 s, then makes it true again and a problem with the new number opens."""
+        item = t + key
+        return 'last(%s)>0 and (last(%s)=last(%s,#2) or nodata(%s,30s)=1)' % (item, item, item, item)
+
     triggers = [
-        trigger(name, 'regular', 'last(%szum.regular)>0' % t, 'Regular updates to install',
+        trigger(name, 'regular', waiting('zum.regular'), 'Regular updates to install',
                 'INFO', 'Packages waiting to be installed (regular). See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
                 event_name='Regular updates to install {ITEM.LASTVALUE1}'),
-        trigger(name, 'security', 'last(%szum.security)>0' % t, 'Security updates to install',
+        trigger(name, 'security', waiting('zum.security'), 'Security updates to install',
                 'WARNING', 'Security updates waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
                 event_name='Security updates to install {ITEM.LASTVALUE1}'),
-        trigger(name, 'kernel', 'last(%szum.kernel)>0' % t, 'Kernel updates to install',
+        trigger(name, 'kernel', waiting('zum.kernel'), 'Kernel updates to install',
                 'AVERAGE', 'A new kernel is waiting to be installed. See: zum status.', 'Packages: {ITEM.LASTVALUE1}',
                 event_name='Kernel updates to install {ITEM.LASTVALUE1}'),
         trigger(name, 'reboot', 'last(%szum.reboot)=1' % t, 'Reboot required',

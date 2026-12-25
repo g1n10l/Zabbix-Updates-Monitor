@@ -571,6 +571,45 @@ class Templates(unittest.TestCase):
             self.assertRegex(value, r'^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$')
 
 
+    def test_problem_follows_the_number(self):
+        """A changed number closes the problem and opens one with the new number (never two)."""
+        import runpy
+        build = runpy.run_path(str(ROOT / 'build' / 'templates.py'))
+        for kind in ('agent', 'trap'):
+            triggers = build['template'](kind)['zabbix_export']['triggers']
+            for group in ('regular', 'security', 'kernel'):
+                expression = next(x['expression'] for x in triggers if x['tags'][1]['value'] == group)
+                item = '/zum-%s/zum.%s' % (kind, group)
+                match = re.fullmatch(r'last\(I\)>0 and \(last\(I\)=last\(I,#2\) or nodata\(I,30s\)=1\)'
+                                     .replace('I', re.escape(item)), expression)
+                self.assertTrue(match, expression)
+                # Zabbix logic: None = unknown (no second value yet) keeps the trigger state.
+                values, problems, opened = [], [], None
+
+                def evaluate(quiet):
+                    nonlocal opened
+                    if values[-1] <= 0:
+                        result = False
+                    elif quiet or (len(values) > 1 and values[-1] == values[-2]):
+                        result = True
+                    else:
+                        result = None if len(values) < 2 else False
+                    if result is True and opened is None:
+                        opened = values[-1]
+                        problems.append(opened)
+                    elif result is False:
+                        opened = None
+
+                seen = []
+                for value in (2, 2, 5, 5, 5, 3, 0, 0, 4):
+                    values.append(value)
+                    evaluate(quiet=False)   # the value arrives
+                    evaluate(quiet=True)    # 30 s later
+                    seen.append(opened)
+                self.assertEqual(seen, [2, 2, 5, 5, 5, 3, None, None, 4])
+                self.assertEqual(problems, [2, 5, 3, 4], 'the same number keeps the problem')
+
+
 class Packages(unittest.TestCase):
     """One package, zum (zum.deb / zum.rpm), with the zum setup form."""
 

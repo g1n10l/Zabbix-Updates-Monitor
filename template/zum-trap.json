@@ -12,10 +12,10 @@
         "uuid": "02133b36023c4b208898e95e44651520",
         "template": "zum-trap",
         "name": "Zabbix Updates Monitor (trap)",
-        "description": "Pending package updates reported by zum 0.1.0-14. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
+        "description": "Pending package updates reported by zum 0.1.0-15. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
         "vendor": {
           "name": "G1n10L",
-          "version": "0.1.0-14"
+          "version": "0.1.0-15"
         },
         "groups": [
           {
@@ -369,12 +369,12 @@
         "macros": [
           {
             "macro": "{$ZUM.VERSION}",
-            "value": "0.1.0-14",
+            "value": "0.1.0-15",
             "description": "zum version of this template."
           },
           {
             "macro": "{$ZUM.VERSION.CODE}",
-            "value": "10014",
+            "value": "10015",
             "description": "Numeric zum version of this template; compared with zum.version.code of the host."
           },
           {
@@ -437,7 +437,7 @@
     "triggers": [
       {
         "uuid": "61d291ae6ef5493aba8fd9678e7d9b8a",
-        "expression": "last(/zum-trap/zum.regular)>0",
+        "expression": "last(/zum-trap/zum.regular)>0 and (last(/zum-trap/zum.regular)=last(/zum-trap/zum.regular,#2) or nodata(/zum-trap/zum.regular,30s)=1)",
         "name": "Regular updates to install",
         "priority": "INFO",
         "description": "Packages waiting to be installed (regular). See: zum status.",
@@ -456,7 +456,7 @@
       },
       {
         "uuid": "a0ad670084fa4899960af5ccbc5117a9",
-        "expression": "last(/zum-trap/zum.security)>0",
+        "expression": "last(/zum-trap/zum.security)>0 and (last(/zum-trap/zum.security)=last(/zum-trap/zum.security,#2) or nodata(/zum-trap/zum.security,30s)=1)",
         "name": "Security updates to install",
         "priority": "WARNING",
         "description": "Security updates waiting to be installed. See: zum status.",
@@ -475,7 +475,7 @@
       },
       {
         "uuid": "6ad206d85afb48178c63825b0698b17b",
-        "expression": "last(/zum-trap/zum.kernel)>0",
+        "expression": "last(/zum-trap/zum.kernel)>0 and (last(/zum-trap/zum.kernel)=last(/zum-trap/zum.kernel,#2) or nodata(/zum-trap/zum.kernel,30s)=1)",
         "name": "Kernel updates to install",
         "priority": "AVERAGE",
         "description": "A new kernel is waiting to be installed. See: zum status.",

@@ -184,7 +184,7 @@ The templates are in [`template/`](template) and on every host in `/usr/share/zu
 | `Upgrade zum template to X` | Warning | The template is older than zum on the host |
 | `No updates check for longer than the interval + 24h` | Warning | The last successful check is too old |
 
-`N` is the number when the problem started. The operational data of the problem shows the current number.
+`N` is the total number of packages waiting in that group. Each group has at most one open problem per host. When the number changes, the old problem closes and, within about a minute, a new one opens with the new total. For example, if 2 regular updates are waiting and 3 more arrive, `Regular updates to install 2` is replaced by `Regular updates to install 5`. The age of the problem therefore starts again at every change, and each change can send notifications if your Zabbix actions are set up for these problems.
 
 ### Items
 
