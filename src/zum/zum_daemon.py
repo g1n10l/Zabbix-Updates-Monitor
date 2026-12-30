@@ -91,7 +91,7 @@ class Scheduler:
         return common.next_slot(now, common.UPDATE_CHECKS[self.config['update_check']] * 3600, 'upgrade')
 
     def look_for_upgrade(self, now):
-        """Every 12, 24 or 48 hours (zum set check update); after a failure again in 1, 2, then 4 hours."""
+        """Every 12, 24 or 48 hours (zum set update check); after a failure again in 1, 2, then 4 hours."""
         if self.upgrade(self.config['auto_upgrade'] == 'yes') is False:
             hours = min(4, 2 ** self.upgrade_failures)
             self.upgrade_failures += 1

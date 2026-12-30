@@ -14,9 +14,9 @@ Configuration:
   zum set hostname [NAME]                    host name in Zabbix (none: /etc/hostname)
   zum set ip ADDRESS                         Zabbix server IPv4 address
   zum set port [PORT]                        port (none: 10050 agent / 10051 trap)
-  zum set check system updates 1h|6h|12h|1d|5d|15d|30d
+  zum set system update check 1h|6h|12h|1d|5d|15d|30d
                                              how often to check for system updates
-  zum set check update 12h|24h|48h           how often to look for a new zum
+  zum set update check 12h|24h|48h           how often to look for a new zum
   zum enable auto-upgrade                    install a new zum from GitHub when found
   zum disable auto-upgrade                   stop the automatic upgrade of zum
 
@@ -108,37 +108,48 @@ def update(**values):
     return new
 
 
-def set_check_update(rest):
+def set_update_check(rest):
     """How often zum looks for a new version of the zum package."""
     if not rest:
-        raise common.ZumError('zum set check update ' + '|'.join(common.UPDATE_CHECKS))
+        raise common.ZumError('zum set update check ' + '|'.join(common.UPDATE_CHECKS))
     value = common.validate_update_check(' '.join(rest))
     update(update_check=value)
-    print('Check ZUM update: every ' + value)
+    print('ZUM update check: every ' + value)
 
 
-def set_check_system_updates(rest):
+def set_system_update_check(rest):
     """How often the updates of the system are checked."""
     value = ''.join(rest).lower()
     if value not in common.INTERVALS:
-        raise common.ZumError('Check system updates must be one of: ' + ', '.join(common.INTERVALS))
+        raise common.ZumError('System update check must be one of: ' + ', '.join(common.INTERVALS))
     update(interval=value)
-    print('Check system updates: every ' + value)
+    print('System update check: every ' + value)
+
+
+UPDATE_CHECKS = (
+    (['update', 'check'], set_update_check),
+    (['system', 'update', 'check'], set_system_update_check),
+)
+# Names used before 0.1.0-19 -> the command that replaced them.
+REPLACED = (
+    (['interval'], 'zum set system update check'),
+    (['interwal'], 'zum set system update check'),
+    (['check', 'system'], 'zum set system update check'),
+    (['check', 'update'], 'zum set update check'),
+)
 
 
 def cmd_set(args):
     if not args:
-        raise common.ZumError('zum set communication|hostname|ip|port|check update|check system updates VALUE')
+        raise common.ZumError('zum set communication|hostname|ip|port|update check|system update check VALUE')
     what, rest = args[0].lower(), args[1:]
-    if what == 'check':
-        words = [word.lower() for word in rest]
-        if words[:1] in (['update'], ['updates']):
-            return set_check_update(rest[1:])
-        if words[:1] == ['system'] and words[1:2] in (['updates'], ['update']):
-            return set_check_system_updates(rest[2:])
-        raise common.ZumError('zum set check update|system updates INTERVAL')
-    if what in ('interval', 'interwal'):  # the name used before 0.1.0-18
-        return set_check_system_updates(rest)
+    words = [word.lower() for word in args]
+    for name, setter in UPDATE_CHECKS:
+        if words[:len(name)] == name:
+            return setter(args[len(name):])
+    for name, command in REPLACED:
+        if words[:len(name)] == name:
+            raise common.ZumError('"zum set %s" was replaced by "%s"' % (' '.join(name), command))
     value = rest[0] if rest else None
     if len(rest) > 1:
         raise common.ZumError('Too many arguments')

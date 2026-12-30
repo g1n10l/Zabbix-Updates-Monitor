@@ -127,7 +127,7 @@ def draw(screen, form):
     x = 2 + LABEL
     y = 2
     labels = ['Communication', 'Hostname', 'Zabbix Server IP', 'Zabbix Server Port',
-              'Check system updates', 'ZUM Auto update', 'Check ZUM update']
+              'System update check', 'ZUM Auto update', 'ZUM update check']
     rows_y = [y + i * 2 for i in range(len(labels))]
     for row, label in zip(rows_y, labels):
         put(win, row, 2, label, curses.color_pair(2))
@@ -275,13 +275,13 @@ def loop(screen, form):
                 if picked is not None:
                     form.set_communication(keys[picked])
             elif form.focus == 4:
-                picked = choose(screen, 'Check system updates', INTERVALS, INTERVALS.index(form.interval))
+                picked = choose(screen, 'System update check', INTERVALS, INTERVALS.index(form.interval))
                 if picked is not None:
                     form.interval = INTERVALS[picked]
             elif form.focus == 5:
                 form.auto_upgrade = not form.auto_upgrade
             elif form.focus == 6:
-                picked = choose(screen, 'Check ZUM update', UPDATE_CHECKS, UPDATE_CHECKS.index(form.update_check))
+                picked = choose(screen, 'ZUM update check', UPDATE_CHECKS, UPDATE_CHECKS.index(form.update_check))
                 if picked is not None:
                     form.update_check = UPDATE_CHECKS[picked]
             elif form.focus == 7:

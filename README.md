@@ -130,8 +130,8 @@ Commands that change something or run a check need root.
 | `zum set hostname [NAME]` | Host name in Zabbix; without a name, follow `/etc/hostname` |
 | `zum set ip ADDRESS` | IPv4 address of the Zabbix server |
 | `zum set port [PORT]` | Port; without a number, the default of the mode |
-| `zum set check system updates 1h\|6h\|12h\|1d\|5d\|15d\|30d` | How often to check for system updates (before 0.1.0-18: `zum set interval`, which still works) |
-| `zum set check update 12h\|24h\|48h` | How often to look for a new zum |
+| `zum set system update check 1h\|6h\|12h\|1d\|5d\|15d\|30d` | How often to check for system updates |
+| `zum set update check 12h\|24h\|48h` | How often to look for a new zum |
 | `zum enable auto-upgrade` | Install a new zum when it is found |
 | `zum disable auto-upgrade` | Only look for it and report it to Zabbix |
 | `zum status` | As root, run a check and show the result; otherwise show the last saved one |
@@ -174,17 +174,19 @@ Two separate settings decide how often zum checks for updates:
 
 | Command | What it checks | Values | Default |
 |---|---|---|---|
-| `zum set check update` | New version of the zum package | `12h`, `24h`, `48h` | `12h` |
-| `zum set check system updates` | System updates | `1h`, `6h`, `12h`, `1d`, `5d`, `15d`, `30d` | `1d` |
+| `zum set update check` | New version of the zum package | `12h`, `24h`, `48h` | `12h` |
+| `zum set system update check` | System updates | `1h`, `6h`, `12h`, `1d`, `5d`, `15d`, `30d` | `1d` |
 
 ```bash
-sudo zum set check update 24h            # look for a new zum once a day
-sudo zum set check system updates 12h    # check for system updates twice a day
+sudo zum set update check 24h           # look for a new zum once a day
+sudo zum set system update check 12h    # check for system updates twice a day
 ```
 
-A change takes effect within seconds, without a restart. The same settings are in `zum setup` as "Check ZUM update" and "Check system updates", and in the file as `update_check` and `interval`.
+A change takes effect within seconds, without a restart. The same settings are in `zum setup` as "ZUM update check" and "System update check", and in the file as `update_check` and `interval`.
 
-`zum set check update` only sets how often zum looks. `zum enable auto-upgrade` decides whether a new version is also installed.
+`zum set system update check` replaces `zum set interval`, which no longer works.
+
+`zum set update check` only sets how often zum looks. `zum enable auto-upgrade` decides whether a new version is also installed.
 
 ### Editing the file
 
@@ -251,7 +253,7 @@ If the state cannot be sent, for example because the network is not up yet, zum 
 Hosts behind one public address should not all ask a repository or GitHub at the same moment, or the server may refuse them. zum therefore spreads the work:
 
 - **Full checks** are spread over the whole interval: over 24 hours with `1d`, over one hour with `1h`. The place of a host comes from its name and machine ID, so it stays the same.
-- **Looking for a new zum** is spread over the time set with `zum set check update`: 12 (default), 24 or 48 hours. If GitHub refuses, the host tries again after 1, 2 and then every 4 hours, each time shifted by up to 30 minutes.
+- **Looking for a new zum** is spread over the time set with `zum set update check`: 12 (default), 24 or 48 hours. If GitHub refuses, the host tries again after 1, 2 and then every 4 hours, each time shifted by up to 30 minutes.
 - Refreshes after a reboot or a package change use only local data.
 
 `zum check`, `zum status` and `zum upgrade` run at once. If you start them on many hosts together, they are not spread.
@@ -296,7 +298,7 @@ zum keeps the previous counts, sets `zum.valid` to 0 and puts the reason in `zum
 sudo zum upgrade
 ```
 
-This downloads the latest GitHub release, verifies its SHA-256 checksum, package name and version, and installs it. `zum enable auto-upgrade` does the same automatically, at a different time on each host. It is off by default. `zum set check update` sets how often zum looks for a new version: every 12 (default), 24 or 48 hours.
+This downloads the latest GitHub release, verifies its SHA-256 checksum, package name and version, and installs it. `zum enable auto-upgrade` does the same automatically, at a different time on each host. It is off by default. `zum set update check` sets how often zum looks for a new version: every 12 (default), 24 or 48 hours.
 
 **Import the template of the new release as well.** Until you do, Zabbix reports `Upgrade zum template to X` for upgraded hosts. After you do, hosts still running an older version report `Upgrade zum to X`.
 

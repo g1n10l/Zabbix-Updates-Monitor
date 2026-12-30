@@ -545,8 +545,8 @@ class Cli(unittest.TestCase):
         self.assertEqual(common.effective(common.load_config())['hostname'], 'renamed', 'follows a rename')
         (WORK / 'hostname').write_text('host-from-file\n')
         self.assertEqual(self.run_cli('set', 'hostname', 'web01')[0], 0)
-        self.assertEqual(self.run_cli('set', 'interval', '6h')[0], 0)
-        self.assertEqual(self.run_cli('set', 'interwal', '30d')[0], 0)
+        self.assertEqual(self.run_cli('set', 'system', 'update', 'check', '6h')[0], 0)
+        self.assertEqual(self.run_cli('set', 'system', 'update', 'check', '30d')[0], 0)
         self.assertEqual(self.run_cli('set', 'port', '20051')[0], 0)
         self.assertEqual(common.effective(common.load_config())['port'], 20051)
         self.assertEqual(self.run_cli('set', 'port')[0], 0)
@@ -560,21 +560,26 @@ class Cli(unittest.TestCase):
         config = common.load_config()
         self.assertEqual((config['server'], config['hostname'], config['interval']), ('192.168.30.50', 'web01', '30d'))
         self.assertEqual(self.run_cli('set', 'ip', '300.1.1.1')[0], 1)
-        self.assertEqual(self.run_cli('set', 'interval', '2h')[0], 1)
-        for words, stored in ((('check', 'update', '24h'), '24h'), (('check', 'update', '48', 'h'), '48h'),
-                              (('check', 'updates', '12'), '12h'), (('Check', 'Update', '24H'), '24h')):
+        for old, new in (('interval 2d', 'system update check'), ('check update 24h', 'update check'),
+                         ('check system updates 6h', 'system update check')):
+            code, _, error = self.run_cli('set', *old.split())
+            self.assertEqual(code, 1)
+            self.assertIn('was replaced by "zum set %s"' % new, error)
+        for words, stored in ((('update', 'check', '24h'), '24h'), (('update', 'check', '48', 'h'), '48h'),
+                              (('Update', 'Check', '12'), '12h'), (('update', 'check', '24H'), '24h')):
             code, out = self.run_cli('set', *words)[:2]
-            self.assertEqual((code, out), (0, 'Check ZUM update: every %s\n' % stored))
+            self.assertEqual((code, out), (0, 'ZUM update check: every %s\n' % stored))
             self.assertEqual(common.load_config()['update_check'], stored)
-        for words, stored in ((('check', 'system', 'updates', '6h'), '6h'), (('interval', '5d'), '5d'),
-                              (('check', 'system', 'update', '1d'), '1d')):
+        for words, stored in ((('system', 'update', 'check', '6h'), '6h'), (('System', 'Update', 'Check', '5D'), '5d'),
+                              (('system', 'update', 'check', '1d'), '1d')):
             code, out = self.run_cli('set', *words)[:2]
-            self.assertEqual((code, out), (0, 'Check system updates: every %s\n' % stored))
+            self.assertEqual((code, out), (0, 'System update check: every %s\n' % stored))
             config = common.load_config()
             self.assertEqual((config['interval'], config['update_check']), (stored, '24h'), 'two separate settings')
-        for wrong in (('check',), ('check', 'update'), ('check', 'update', '6h'), ('check', '24h'), ('check', 'system'),
-                      ('check', 'system', '1d'), ('check', 'system', 'updates'), ('check', 'system', 'updates', '48h'),
-                      ('check', 'update', '12h', '24h'), ('update', 'check', '12h'), ('interval',)):
+        for wrong in (('update',), ('update', 'check'), ('update', 'check', '6h'), ('update', '24h'), ('system',),
+                      ('system', 'update', '1d'), ('system', 'update', 'check'), ('system', 'update', 'check', '48h'),
+                      ('update', 'check', '12h', '24h'), ('check', '12h'), ('interval',), ('interval', '6h'),
+                      ('interwal', '6h'), ('check', 'update', '48h'), ('check', 'system', 'updates', '6h')):
             self.assertEqual(self.run_cli('set', *wrong)[0], 1, wrong)
         self.assertEqual(common.load_config()['interval'], '1d')
         self.assertEqual(common.load_config()['update_check'], '24h', 'a wrong value changes nothing')
@@ -750,8 +755,8 @@ class Tui(unittest.TestCase):
         self.assertEqual(result['server'], '10.0.0.7')
         self.assertEqual(result['auto_upgrade'], 'yes')
         self.assertEqual(result['update_check'], '24h', 'picked from the list')
-        self.assertIn('Check ZUM update', text)
-        self.assertIn('Check system updates', text)
+        self.assertIn('ZUM update check', text)
+        self.assertIn('System update check', text)
 
 
 class Upgrade(unittest.TestCase):

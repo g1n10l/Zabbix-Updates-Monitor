@@ -9,7 +9,7 @@ import socket
 import subprocess
 import tempfile
 
-VERSION = '0.1.0-18'
+VERSION = '0.1.0-19'
 NAME = 'Zabbix Updates Monitor'
 GITHUB_REPO = 'g1n10l/Zabbix-Updates-Monitor'
 
@@ -137,7 +137,7 @@ def validate_update_check(value):
     if text.isdigit():
         text += 'h'
     if text not in UPDATE_CHECKS:
-        raise ZumError('Check update must be one of: ' + ', '.join(UPDATE_CHECKS))
+        raise ZumError('ZUM update check must be one of: ' + ', '.join(UPDATE_CHECKS))
     return text
 
 
