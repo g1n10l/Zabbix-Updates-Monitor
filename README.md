@@ -158,37 +158,15 @@ Upgrading zum does not start a service that you stopped or disabled.
 
 Settings are stored in `/etc/zum/zum.conf`. Package upgrades keep this file.
 
-| Key | Values | Default |
-|---|---|---|
-| `communication` | `agent`, `trap` | `trap`, or `agent` if an agent was found at installation |
-| `hostname` | Name in Zabbix | Empty: the name in `/etc/hostname` |
-| `server` | IPv4 address | Empty, or taken from the agent found at installation |
-| `port` | 1–65535 | Empty: 10050 (agent) or 10051 (trap) |
-| `interval` | `1h`, `6h`, `12h`, `1d`, `5d`, `15d`, `30d` | `1d` |
-| `auto_upgrade` | `yes`, `no` | `no` |
-| `update_check` | `12h`, `24h`, `48h` | `12h` |
-
-### Check intervals
-
-Two separate settings decide how often zum checks for updates:
-
-| Command | What it checks | Values | Default |
-|---|---|---|---|
-| `zum set update check` | New version of the zum package | `12h`, `24h`, `48h` | `12h` |
-| `zum set system update check` | System updates | `1h`, `6h`, `12h`, `1d`, `5d`, `15d`, `30d` | `1d` |
-
-```bash
-sudo zum set update check 24h           # look for a new zum once a day
-sudo zum set system update check 12h    # check for system updates twice a day
-```
-
-A change takes effect within seconds, without a restart. The same settings are in `zum setup` as "ZUM update check" and "System update check", and in the file as `update_check` and `interval`.
-
-`zum set system update check` replaces `zum set interval`, which no longer works.
-
-`zum set update check` only sets how often zum looks. `zum enable auto-upgrade` decides whether a new version is also installed.
-
-### Editing the file
+| Key | Command | Meaning | Values | Default |
+|---|---|---|---|---|
+| `communication` | `zum set communication` | Communication mode | `agent`, `trap` | `trap`, or `agent` if an agent was found at installation |
+| `hostname` | `zum set hostname` | Host name in Zabbix | Name | Empty: the name in `/etc/hostname` |
+| `server` | `zum set ip` | Zabbix server | IPv4 address | Empty, or taken from the agent found at installation |
+| `port` | `zum set port` | Port | 1–65535 | Empty: 10050 (agent) or 10051 (trap) |
+| `interval` | `zum set system update check` | How often to check for system updates | `1h`, `6h`, `12h`, `1d`, `5d`, `15d`, `30d` | `1d` |
+| `update_check` | `zum set update check` | How often to look for a new version of zum | `12h`, `24h`, `48h` | `12h` |
+| `auto_upgrade` | `zum enable auto-upgrade`, `zum disable auto-upgrade` | Install a new version of zum when it is found | `yes`, `no` | `no` |
 
 Prefer `zum set` or `zum setup` to editing the file. The service notices a direct edit within about 15 seconds, but only the commands also update the Zabbix agent.
 
