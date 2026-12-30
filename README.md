@@ -168,6 +168,26 @@ Settings are stored in `/etc/zum/zum.conf`. Package upgrades keep this file.
 | `auto_upgrade` | `yes`, `no` | `no` |
 | `update_check` | `12h`, `24h`, `48h` | `12h` |
 
+### Check intervals
+
+Two separate settings decide how often zum checks for updates:
+
+| Command | What it checks | Values | Default |
+|---|---|---|---|
+| `zum set check update` | New version of the zum package | `12h`, `24h`, `48h` | `12h` |
+| `zum set check system updates` | System updates | `1h`, `6h`, `12h`, `1d`, `5d`, `15d`, `30d` | `1d` |
+
+```bash
+sudo zum set check update 24h            # look for a new zum once a day
+sudo zum set check system updates 12h    # check for system updates twice a day
+```
+
+A change takes effect within seconds, without a restart. The same settings are in `zum setup` as "Check ZUM update" and "Check system updates", and in the file as `update_check` and `interval`.
+
+`zum set check update` only sets how often zum looks. `zum enable auto-upgrade` decides whether a new version is also installed.
+
+### Editing the file
+
 Prefer `zum set` or `zum setup` to editing the file. The service notices a direct edit within about 15 seconds, but only the commands also update the Zabbix agent.
 
 ## Zabbix templates
