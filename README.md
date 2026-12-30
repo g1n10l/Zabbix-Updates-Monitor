@@ -25,6 +25,8 @@ In short, zum is for anyone looking for a way to:
 - find old kernels and unused packages on Linux servers
 - monitor package updates without a Zabbix agent
 
+Search terms: *zabbix linux updates*, *zabbix apt updates*, *zabbix dnf updates*, *zabbix security updates*, *zabbix pending updates*, *zabbix reboot required*, *zabbix kernel update*, *zabbix patch monitoring*, *zabbix debian updates template*, *zabbix ubuntu updates template*, *linux update monitoring*.
+
 zum only reports. It never installs system updates or removes packages; the only package it can upgrade is zum itself.
 
 - [What it is for](#what-it-is-for)
