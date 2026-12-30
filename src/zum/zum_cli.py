@@ -14,8 +14,10 @@ Configuration:
   zum set hostname [NAME]                    host name in Zabbix (none: /etc/hostname)
   zum set ip ADDRESS                         Zabbix server IPv4 address
   zum set port [PORT]                        port (none: 10050 agent / 10051 trap)
-  zum set interval 1h|6h|12h|1d|5d|15d|30d   updates status interval
-  zum enable auto-upgrade                    upgrade zum from GitHub every 12h
+  zum set check system updates 1h|6h|12h|1d|5d|15d|30d
+                                             how often to check for system updates
+  zum set check update 12h|24h|48h           how often to look for a new zum
+  zum enable auto-upgrade                    install a new zum from GitHub when found
   zum disable auto-upgrade                   stop the automatic upgrade of zum
 
 Use:
@@ -106,10 +108,37 @@ def update(**values):
     return new
 
 
+def set_check_update(rest):
+    """How often zum looks for a new version of the zum package."""
+    if not rest:
+        raise common.ZumError('zum set check update ' + '|'.join(common.UPDATE_CHECKS))
+    value = common.validate_update_check(' '.join(rest))
+    update(update_check=value)
+    print('Check ZUM update: every ' + value)
+
+
+def set_check_system_updates(rest):
+    """How often the updates of the system are checked."""
+    value = ''.join(rest).lower()
+    if value not in common.INTERVALS:
+        raise common.ZumError('Check system updates must be one of: ' + ', '.join(common.INTERVALS))
+    update(interval=value)
+    print('Check system updates: every ' + value)
+
+
 def cmd_set(args):
     if not args:
-        raise common.ZumError('zum set communication|hostname|ip|port|interval VALUE')
+        raise common.ZumError('zum set communication|hostname|ip|port|check update|check system updates VALUE')
     what, rest = args[0].lower(), args[1:]
+    if what == 'check':
+        words = [word.lower() for word in rest]
+        if words[:1] in (['update'], ['updates']):
+            return set_check_update(rest[1:])
+        if words[:1] == ['system'] and words[1:2] in (['updates'], ['update']):
+            return set_check_system_updates(rest[2:])
+        raise common.ZumError('zum set check update|system updates INTERVAL')
+    if what in ('interval', 'interwal'):  # the name used before 0.1.0-18
+        return set_check_system_updates(rest)
     value = rest[0] if rest else None
     if len(rest) > 1:
         raise common.ZumError('Too many arguments')
@@ -139,20 +168,19 @@ def cmd_set(args):
         port = str(common.validate_port(value)) if value else ''
         config = update(port=port)
         print('Zabbix server port: %s' % common.effective(config)['port'])
-    elif what in ('interval', 'interwal'):
-        if value not in common.INTERVALS:
-            raise common.ZumError('Interval must be one of: ' + ', '.join(common.INTERVALS))
-        update(interval=value)
-        print('Updates status interval: %s' % value)
     else:
         raise common.ZumError('Unknown setting: ' + what)
+
+
+def auto_update(config):
+    return ('on (interval %s)' if config['auto_upgrade'] == 'yes' else 'off (check every %s)') % config['update_check']
 
 
 def cmd_auto_upgrade(enable, args):
     if not args or args[0].lower() not in ('auto-upgrade', 'autoupgrade', 'auto-update'):
         raise common.ZumError('usage: zum %s auto-upgrade' % ('enable' if enable else 'disable'))
-    update(auto_upgrade='yes' if enable else 'no')
-    print('ZUM auto update: ' + ('on (interval %dh)' % common.AUTO_UPGRADE_HOURS if enable else 'off'))
+    config = common.effective(update(auto_upgrade='yes' if enable else 'no'))
+    print('ZUM auto update: ' + auto_update(config))
 
 
 def cmd_setup():
@@ -248,7 +276,7 @@ def cmd_status(args):
     print('Communication:   ' + comm)
     print('Hostname:        ' + config['hostname'])
     print('Interval:        ' + config['interval'])
-    print('ZUM auto update: ' + ('on (interval %dh)' % common.AUTO_UPGRADE_HOURS if config['auto_upgrade'] == 'yes' else 'off'))
+    print('ZUM auto update: ' + auto_update(config))
     valid = 'OK' if state.get('valid') else 'ERROR: ' + state.get('error', 'no data yet')
     print('Last check:      %s (%s)' % (stamp(state.get('checked_at')), valid))
     print()

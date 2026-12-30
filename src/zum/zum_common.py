@@ -9,7 +9,7 @@ import socket
 import subprocess
 import tempfile
 
-VERSION = '0.1.0-17'
+VERSION = '0.1.0-18'
 NAME = 'Zabbix Updates Monitor'
 GITHUB_REPO = 'g1n10l/Zabbix-Updates-Monitor'
 
@@ -34,7 +34,8 @@ DEFAULT_PORTS = {'agent': 10050, 'trap': 10051}
 # Updates status interval -> seconds; zum.service runs the checks.
 INTERVALS = {'1h': 3600, '6h': 6 * 3600, '12h': 12 * 3600, '1d': 86400,
              '5d': 5 * 86400, '15d': 15 * 86400, '30d': 30 * 86400}
-AUTO_UPGRADE_HOURS = 12
+# How often zum looks for a new version of itself -> hours.
+UPDATE_CHECKS = {'12h': 12, '24h': 24, '48h': 48}
 DEFAULTS = {
     'communication': 'trap',
     'hostname': '',
@@ -42,6 +43,7 @@ DEFAULTS = {
     'port': '',
     'interval': '1d',
     'auto_upgrade': 'no',
+    'update_check': '12h',
 }
 KEYS = tuple(DEFAULTS)
 HOSTNAME = re.compile(r'[A-Za-z0-9._ -]{1,128}')
@@ -129,6 +131,16 @@ def normalize_communication(value):
     return aliases[value]
 
 
+def validate_update_check(value):
+    """'24h', '24 h' or '24' -> '24h'."""
+    text = ''.join(str(value).lower().split())
+    if text.isdigit():
+        text += 'h'
+    if text not in UPDATE_CHECKS:
+        raise ZumError('Check update must be one of: ' + ', '.join(UPDATE_CHECKS))
+    return text
+
+
 def validate_hostname(value):
     value = value.strip()
     if not HOSTNAME.fullmatch(value):
@@ -162,6 +174,8 @@ def effective(config):
     result['port'] = int(config['port']) if str(config.get('port', '')).isdigit() else default_port(result['communication'])
     if result.get('interval') not in INTERVALS:
         result['interval'] = DEFAULTS['interval']
+    if result.get('update_check') not in UPDATE_CHECKS:
+        result['update_check'] = DEFAULTS['update_check']
     result['auto_upgrade'] = 'yes' if str(config.get('auto_upgrade', '')).lower() in ('yes', '1', 'true', 'on') else 'no'
     return result
 

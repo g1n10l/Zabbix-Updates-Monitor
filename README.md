@@ -36,7 +36,7 @@ Network connections:
 |---|---|---|
 | Host → Zabbix server | TCP 10051 | Trap mode |
 | Zabbix server → host | TCP 10050 | Agent mode |
-| Host → GitHub | TCP 443 | Every 12 hours (latest zum version) and when zum is upgraded |
+| Host → GitHub | TCP 443 | Every 12, 24 or 48 hours (latest zum version) and when zum is upgraded |
 | Host → `repo.zabbix.com` | TCP 443 | Only when zum installs the Zabbix agent |
 
 zum does not change the firewall. Open these ports yourself where needed.
@@ -130,9 +130,10 @@ Commands that change something or run a check need root.
 | `zum set hostname [NAME]` | Host name in Zabbix; without a name, follow `/etc/hostname` |
 | `zum set ip ADDRESS` | IPv4 address of the Zabbix server |
 | `zum set port [PORT]` | Port; without a number, the default of the mode |
-| `zum set interval 1h\|6h\|12h\|1d\|5d\|15d\|30d` | Time between checks |
-| `zum enable auto-upgrade` | Look for a new zum every 12 hours and install it |
-| `zum disable auto-upgrade` | Turn that off |
+| `zum set check system updates 1h\|6h\|12h\|1d\|5d\|15d\|30d` | How often to check for system updates (before 0.1.0-18: `zum set interval`, which still works) |
+| `zum set check update 12h\|24h\|48h` | How often to look for a new zum |
+| `zum enable auto-upgrade` | Install a new zum when it is found |
+| `zum disable auto-upgrade` | Only look for it and report it to Zabbix |
 | `zum status` | As root, run a check and show the result; otherwise show the last saved one |
 | `zum status --cached` | Show the last saved result without a check |
 | `zum check` | Run a check and, in trap mode, send the result |
@@ -165,6 +166,7 @@ Settings are stored in `/etc/zum/zum.conf`. Package upgrades keep this file.
 | `port` | 1–65535 | Empty: 10050 (agent) or 10051 (trap) |
 | `interval` | `1h`, `6h`, `12h`, `1d`, `5d`, `15d`, `30d` | `1d` |
 | `auto_upgrade` | `yes`, `no` | `no` |
+| `update_check` | `12h`, `24h`, `48h` | `12h` |
 
 Prefer `zum set` or `zum setup` to editing the file. The service notices a direct edit within about 15 seconds, but only the commands also update the Zabbix agent.
 
@@ -229,7 +231,7 @@ If the state cannot be sent, for example because the network is not up yet, zum 
 Hosts behind one public address should not all ask a repository or GitHub at the same moment, or the server may refuse them. zum therefore spreads the work:
 
 - **Full checks** are spread over the whole interval: over 24 hours with `1d`, over one hour with `1h`. The place of a host comes from its name and machine ID, so it stays the same.
-- **Looking for a new zum** is spread over 12 hours. If GitHub refuses, the host tries again after 1, 2 and then every 4 hours, each time shifted by up to 30 minutes.
+- **Looking for a new zum** is spread over the time set with `zum set check update`: 12 (default), 24 or 48 hours. If GitHub refuses, the host tries again after 1, 2 and then every 4 hours, each time shifted by up to 30 minutes.
 - Refreshes after a reboot or a package change use only local data.
 
 `zum check`, `zum status` and `zum upgrade` run at once. If you start them on many hosts together, they are not spread.
@@ -274,7 +276,7 @@ zum keeps the previous counts, sets `zum.valid` to 0 and puts the reason in `zum
 sudo zum upgrade
 ```
 
-This downloads the latest GitHub release, verifies its SHA-256 checksum, package name and version, and installs it. `zum enable auto-upgrade` does the same automatically every 12 hours, at a different time on each host. It is off by default.
+This downloads the latest GitHub release, verifies its SHA-256 checksum, package name and version, and installs it. `zum enable auto-upgrade` does the same automatically, at a different time on each host. It is off by default. `zum set check update` sets how often zum looks for a new version: every 12 (default), 24 or 48 hours.
 
 **Import the template of the new release as well.** Until you do, Zabbix reports `Upgrade zum template to X` for upgraded hosts. After you do, hosts still running an older version report `Upgrade zum to X`.
 

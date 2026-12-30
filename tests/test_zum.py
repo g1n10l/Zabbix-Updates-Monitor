@@ -262,6 +262,25 @@ class Daemon(unittest.TestCase):
                 s.tick(2 * half + 7200)
                 self.assertEqual(len(self.upgrades), 2, 'every 12 hours')
 
+    def test_update_check_interval(self):
+        hour = 3600
+        self.spread = {'upgrade': 100 * hour}
+        with contextlib.redirect_stdout(io.StringIO()):
+            for value, period, first in (('12h', 12, 4), ('24h', 24, 4), ('48h', 48, 4)):
+                s = self.make(0, {'update_check': value}, checked=10 ** 9)
+                self.assertEqual(s.upgrade_at, first * hour)
+                s.tick(first * hour)
+                self.assertEqual(s.upgrade_at, (first + period) * hour, value)
+            with mock.patch.object(zum_daemon, 'mtime', side_effect=lambda path: self.changed):
+                self.changed = 1
+                s = self.make(0, checked=10 ** 9)
+                s.tick(4 * hour)
+                self.assertEqual(s.upgrade_at, 16 * hour)
+                self.config = common.effective(dict(common.DEFAULTS, update_check='48h'))
+                self.changed = 2
+                s.tick(5 * hour)
+                self.assertEqual(s.upgrade_at, 52 * hour, 'the new interval without a restart')
+
     def test_look_for_upgrade_after_a_refusal(self):
         self.spread = {'upgrade': 7200, 'retry 1': 100, 'retry 2': 200, 'retry 3': 300, 'retry 4': 400}
         with contextlib.redirect_stdout(io.StringIO()):
@@ -542,6 +561,23 @@ class Cli(unittest.TestCase):
         self.assertEqual((config['server'], config['hostname'], config['interval']), ('192.168.30.50', 'web01', '30d'))
         self.assertEqual(self.run_cli('set', 'ip', '300.1.1.1')[0], 1)
         self.assertEqual(self.run_cli('set', 'interval', '2h')[0], 1)
+        for words, stored in ((('check', 'update', '24h'), '24h'), (('check', 'update', '48', 'h'), '48h'),
+                              (('check', 'updates', '12'), '12h'), (('Check', 'Update', '24H'), '24h')):
+            code, out = self.run_cli('set', *words)[:2]
+            self.assertEqual((code, out), (0, 'Check ZUM update: every %s\n' % stored))
+            self.assertEqual(common.load_config()['update_check'], stored)
+        for words, stored in ((('check', 'system', 'updates', '6h'), '6h'), (('interval', '5d'), '5d'),
+                              (('check', 'system', 'update', '1d'), '1d')):
+            code, out = self.run_cli('set', *words)[:2]
+            self.assertEqual((code, out), (0, 'Check system updates: every %s\n' % stored))
+            config = common.load_config()
+            self.assertEqual((config['interval'], config['update_check']), (stored, '24h'), 'two separate settings')
+        for wrong in (('check',), ('check', 'update'), ('check', 'update', '6h'), ('check', '24h'), ('check', 'system'),
+                      ('check', 'system', '1d'), ('check', 'system', 'updates'), ('check', 'system', 'updates', '48h'),
+                      ('check', 'update', '12h', '24h'), ('update', 'check', '12h'), ('interval',)):
+            self.assertEqual(self.run_cli('set', *wrong)[0], 1, wrong)
+        self.assertEqual(common.load_config()['interval'], '1d')
+        self.assertEqual(common.load_config()['update_check'], '24h', 'a wrong value changes nothing')
         self.assertEqual(self.run_cli('bogus')[0], 2)
 
     def test_switch_to_agent_installs_and_sets_port(self):
@@ -589,6 +625,10 @@ class Cli(unittest.TestCase):
         with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)):
             out = self.run_cli('status', '--cached')[1]
         self.assertIn('ZUM auto update: on (interval 12h)\n', out)
+        for auto, line in (('yes', 'on (interval 48h)'), ('no', 'off (check every 48h)')):
+            common.save_config(dict(common.DEFAULTS, auto_upgrade=auto, update_check='48h'))
+            with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)):
+                self.assertIn('ZUM auto update: %s\n' % line, self.run_cli('status', '--cached')[1])
 
     def test_status_removals(self):
         common.RUN.mkdir(parents=True)
@@ -652,6 +692,18 @@ class Tui(unittest.TestCase):
         form.ip = ['', '', '', '']
         self.assertRaises(common.ZumError, form.result)
 
+    def test_update_check(self):
+        form = zum_tui.Form(dict(common.DEFAULTS, server='10.0.0.7'))
+        self.assertEqual(form.result()['update_check'], '12h')
+        form.focus = 6
+        seen = []
+        for _ in range(3):
+            form.cycle(1)
+            seen.append(form.result()['update_check'])
+        self.assertEqual(seen, ['24h', '48h', '12h'])
+        self.assertEqual(zum_tui.Form({'update_check': '48h'}).update_check, '48h')
+        self.assertEqual(zum_tui.Form({'update_check': '7h'}).update_check, '12h')
+
     def test_curses_session(self):
         """Drive the real form in a pseudo-terminal: type an IP and press Save."""
         import pty
@@ -684,7 +736,8 @@ class Tui(unittest.TestCase):
                 timeout = 0.2
 
         read(2)
-        keys = [b'\t', b'\t', b'10', b'.', b'0', b'.', b'0', b'.', b'7', b'\t', b'\t', b'\t', b' ', b'\t', b'\t', b'\r']
+        keys = [b'\t', b'\t', b'10', b'.', b'0', b'.', b'0', b'.', b'7', b'\t', b'\t', b'\t', b' ', b'\t', b' ', b'\t', b'\r',
+                b'\t', b'\t', b'\r']
         for key in keys:
             os.write(master, key)
             read(0.3)
@@ -696,6 +749,9 @@ class Tui(unittest.TestCase):
         result = json.loads(text.split('RESULT=')[1].split('\n')[0].strip())
         self.assertEqual(result['server'], '10.0.0.7')
         self.assertEqual(result['auto_upgrade'], 'yes')
+        self.assertEqual(result['update_check'], '24h', 'picked from the list')
+        self.assertIn('Check ZUM update', text)
+        self.assertIn('Check system updates', text)
 
 
 class Upgrade(unittest.TestCase):

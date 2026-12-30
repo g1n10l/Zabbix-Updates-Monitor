@@ -5,7 +5,8 @@ import zum_common as common
 
 COMMUNICATIONS = [('agent', 'Zabbix agent'), ('trap', 'Trap')]
 INTERVALS = list(common.INTERVALS)
-WIDTH, HEIGHT = 66, 17
+UPDATE_CHECKS = list(common.UPDATE_CHECKS)
+WIDTH, HEIGHT = 66, 19
 LABEL = 27
 
 
@@ -19,12 +20,14 @@ class Form:
         self.port = str(config.get('port') or common.default_port(self.communication))
         self.interval = config.get('interval') if config.get('interval') in common.INTERVALS else '1d'
         self.auto_upgrade = config.get('auto_upgrade', 'no') == 'yes'
+        self.update_check = config.get('update_check') if config.get('update_check') in UPDATE_CHECKS else '12h'
         self.focus = 0
         self.octet = 0
         self.message = ''
 
-    # Field order: 0 communication, 1 hostname, 2 IP, 3 port, 4 interval, 5 auto update, 6 Quit, 7 Save
-    FIELDS = 8
+    # Field order: 0 communication, 1 hostname, 2 IP, 3 port, 4 interval, 5 auto update,
+    # 6 update check, 7 Quit, 8 Save
+    FIELDS = 9
 
     def set_communication(self, value):
         old_default = str(common.default_port(self.communication))
@@ -38,6 +41,8 @@ class Form:
             self.set_communication(keys[(keys.index(self.communication) + step) % len(keys)])
         elif self.focus == 4:
             self.interval = INTERVALS[(INTERVALS.index(self.interval) + step) % len(INTERVALS)]
+        elif self.focus == 6:
+            self.update_check = UPDATE_CHECKS[(UPDATE_CHECKS.index(self.update_check) + step) % len(UPDATE_CHECKS)]
 
     def type_char(self, char):
         if self.focus == 1 and len(self.hostname) < 64 and (char.isalnum() or char in '.-_'):
@@ -77,7 +82,7 @@ class Form:
         hostname = common.validate_hostname(self.hostname) if self.hostname.strip() else ''
         return {'communication': self.communication, 'hostname': hostname, 'server': server,
                 'port': str(port), 'interval': self.interval,
-                'auto_upgrade': 'yes' if self.auto_upgrade else 'no'}
+                'auto_upgrade': 'yes' if self.auto_upgrade else 'no', 'update_check': self.update_check}
 
 
 def colors():
@@ -122,7 +127,7 @@ def draw(screen, form):
     x = 2 + LABEL
     y = 2
     labels = ['Communication', 'Hostname', 'Zabbix Server IP', 'Zabbix Server Port',
-              'Updates status interval', 'ZUM Auto update']
+              'Check system updates', 'ZUM Auto update', 'Check ZUM update']
     rows_y = [y + i * 2 for i in range(len(labels))]
     for row, label in zip(rows_y, labels):
         put(win, row, 2, label, curses.color_pair(2))
@@ -144,11 +149,12 @@ def draw(screen, form):
     put(win, rows_y[3], x + 9, 'default %d' % common.default_port(form.communication), curses.color_pair(6))
     put(win, rows_y[4], x, ' %-6s v ' % form.interval, field(4))
     put(win, rows_y[5], x, '[%s]' % ('X' if form.auto_upgrade else ' '), field(5))
-    put(win, rows_y[5], x + 4, 'every %dh from GitHub' % common.AUTO_UPGRADE_HOURS, curses.color_pair(2))
+    put(win, rows_y[5], x + 4, 'install new versions', curses.color_pair(2))
+    put(win, rows_y[6], x, ' %-6s v ' % form.update_check, field(6))
     if form.message:
         put(win, HEIGHT - 4, 2, form.message[:WIDTH - 4], curses.color_pair(5) | curses.A_BOLD)
-    put(win, HEIGHT - 2, 3, ' <Quit> ', field(6))
-    put(win, HEIGHT - 2, WIDTH - 11, ' <Save> ', field(7))
+    put(win, HEIGHT - 2, 3, ' <Quit> ', field(7))
+    put(win, HEIGHT - 2, WIDTH - 11, ' <Save> ', field(8))
     # Cursor position for text entry.
     cursor = None
     if form.focus == 1:
@@ -254,12 +260,12 @@ def loop(screen, form):
             form.focus = (form.focus - 1) % Form.FIELDS
         elif key in (curses.KEY_LEFT, curses.KEY_RIGHT):
             step = 1 if key == curses.KEY_RIGHT else -1
-            if form.focus in (0, 4):
+            if form.focus in (0, 4, 6):
                 form.cycle(step)
             elif form.focus == 2:
                 form.octet = max(0, min(3, form.octet + step))
-            elif form.focus in (6, 7):
-                form.focus = 7 if form.focus == 6 else 6
+            elif form.focus in (7, 8):
+                form.focus = 8 if form.focus == 7 else 7
         elif key in (curses.KEY_BACKSPACE, 127, 8):
             form.backspace()
         elif key in (10, 13, curses.KEY_ENTER, 32):
@@ -269,14 +275,18 @@ def loop(screen, form):
                 if picked is not None:
                     form.set_communication(keys[picked])
             elif form.focus == 4:
-                picked = choose(screen, 'Interval', INTERVALS, INTERVALS.index(form.interval))
+                picked = choose(screen, 'Check system updates', INTERVALS, INTERVALS.index(form.interval))
                 if picked is not None:
                     form.interval = INTERVALS[picked]
             elif form.focus == 5:
                 form.auto_upgrade = not form.auto_upgrade
             elif form.focus == 6:
-                action = 'quit'
+                picked = choose(screen, 'Check ZUM update', UPDATE_CHECKS, UPDATE_CHECKS.index(form.update_check))
+                if picked is not None:
+                    form.update_check = UPDATE_CHECKS[picked]
             elif form.focus == 7:
+                action = 'quit'
+            elif form.focus == 8:
                 action = 'save'
             elif key in (10, 13, curses.KEY_ENTER):  # Enter in a text field: next field
                 form.focus = (form.focus + 1) % Form.FIELDS

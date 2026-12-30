@@ -226,7 +226,7 @@ def version_key(value):
 
 def github_version(previous):
     """Latest zum release on GitHub (for the Zabbix upgrade triggers), '' if never known. The
-    service looks every 12 hours; a check asks GitHub only when no version is known yet."""
+    service looks every 12, 24 or 48 hours; a check asks GitHub only when no version is known yet."""
     known = (common.read_json(common.LATEST) or {}).get('version') or previous.get('github_version')
     if known:
         return max(known, common.VERSION, key=version_key)

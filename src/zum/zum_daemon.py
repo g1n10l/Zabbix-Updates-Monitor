@@ -45,8 +45,8 @@ def describe(config):
                                              config['hostname'])
     else:
         target = 'zabbix-agent (key zum.raw, port %s)' % config['port']
-    return '%s, interval %s, auto update %s' % (target, config['interval'],
-                                                'on' if config['auto_upgrade'] == 'yes' else 'off')
+    return '%s, interval %s, auto update %s, zum update check every %s' % (
+        target, config['interval'], 'on' if config['auto_upgrade'] == 'yes' else 'off', config['update_check'])
 
 
 class Scheduler:
@@ -88,10 +88,10 @@ class Scheduler:
         return common.next_slot(after, common.interval_seconds(self.config['interval']), 'check')
 
     def next_upgrade(self, now):
-        return common.next_slot(now, common.AUTO_UPGRADE_HOURS * 3600, 'upgrade')
+        return common.next_slot(now, common.UPDATE_CHECKS[self.config['update_check']] * 3600, 'upgrade')
 
     def look_for_upgrade(self, now):
-        """Every 12 hours; after a failure again in 1, 2, then 4 hours."""
+        """Every 12, 24 or 48 hours (zum set check update); after a failure again in 1, 2, then 4 hours."""
         if self.upgrade(self.config['auto_upgrade'] == 'yes') is False:
             hours = min(4, 2 ** self.upgrade_failures)
             self.upgrade_failures += 1
@@ -115,6 +115,10 @@ class Scheduler:
                 self.full_at = self.next_full(now)
                 if old['interval'] != self.config['interval']:
                     log('Next check: ' + common.stamp(self.full_at))
+                if old['update_check'] != self.config['update_check']:
+                    self.upgrade_failures = 0
+                    self.upgrade_at = self.next_upgrade(now)
+                    log('Next look for a new zum: ' + common.stamp(self.upgrade_at))
         packages = self.databases()
         if packages != self.packages:
             self.packages = packages
