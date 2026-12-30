@@ -15,7 +15,9 @@ TICK = 5                  # seconds between two looks at the clock, config and p
 BOOT_DELAY = 60           # refresh the state one minute after the service starts
 RESEND_TIME = 600         # a state that could not be sent is sent again at every tick for this long
 PACKAGE_DELAY = 10        # and once packages have not changed for 10 s (e.g. after apt autoremove)
-UPGRADE_FIRST_DELAY = 300  # first auto update look a few minutes after the start
+UPGRADE_FIRST_DELAY = 300  # never look for a new zum sooner than this after the start
+LATE_SPREAD = 3600        # a check missed while the host was off: spread over an hour
+NEW_SPREAD = 600          # the first check ever: spread over 10 minutes
 
 
 def log(*args):
@@ -50,12 +52,13 @@ def describe(config):
 class Scheduler:
     """Decides what to do at each tick; the actions are injected so that tests can run it."""
 
-    def __init__(self, check, upgrade, now=None, load=None, state=None, databases=None, resend=None):
+    def __init__(self, check, upgrade, now=None, load=None, state=None, databases=None, resend=None, saved=None):
         self.check, self.upgrade = check, upgrade  # check() returns False when the state was not sent
         self.resend = resend or (lambda: True)
         self.resend_until = None
         self.load = load or (lambda: common.effective(common.load_config()))
         self.state = state or (lambda: common.read_json(common.STATE, {}) or {})
+        self.saved = saved or (lambda: common.read_json(common.SAVED, {}) or {})
         self.databases = databases or (lambda: {str(p): mtime(p) for p in package_databases()})
         now = time.time() if now is None else now
         self.config = self.load()
@@ -65,15 +68,38 @@ class Scheduler:
         # without waiting for the full check.
         self.quick_at = now + BOOT_DELAY if self.state().get('checked_at') else now
         self.full_at = self.next_full(now)
-        self.upgrade_at = now + UPGRADE_FIRST_DELAY + common.host_spread(600, 'upgrade')
+        self.upgrade_failures = 0
+        self.upgrade_at = self.next_upgrade(now + UPGRADE_FIRST_DELAY)
 
     def next_full(self, now):
-        """The next full check: one interval after the last successful one."""
-        checked = self.state().get('checked_at') or 0
-        if not checked:  # never checked (or the state was lost): soon
-            return now + BOOT_DELAY
-        due = checked + common.interval_seconds(self.config['interval'])
+        """The next full check: this host's place in the interval, after the last full check."""
+        state = self.state()
+        if not state.get('checked_at'):  # lost at a reboot
+            state = self.saved()
+        last = state.get('full_checked_at') or state.get('checked_at') or 0
+        if not last:
+            return now + BOOT_DELAY + common.host_spread(NEW_SPREAD, 'new')
+        due = self.slot(min(last, now))
+        if due <= now:  # missed: many hosts may have been started together
+            due = now + BOOT_DELAY + common.host_spread(LATE_SPREAD, 'late')
         return max(due, now + BOOT_DELAY)
+
+    def slot(self, after):
+        return common.next_slot(after, common.interval_seconds(self.config['interval']), 'check')
+
+    def next_upgrade(self, now):
+        return common.next_slot(now, common.AUTO_UPGRADE_HOURS * 3600, 'upgrade')
+
+    def look_for_upgrade(self, now):
+        """Every 12 hours; after a failure again in 1, 2, then 4 hours."""
+        if self.upgrade(self.config['auto_upgrade'] == 'yes') is False:
+            hours = min(4, 2 ** self.upgrade_failures)
+            self.upgrade_failures += 1
+            self.upgrade_at = now + hours * 3600 + common.host_spread(1800, 'retry %d' % self.upgrade_failures)
+            log('Next look at GitHub: ' + common.stamp(self.upgrade_at))
+        else:
+            self.upgrade_failures = 0
+            self.upgrade_at = self.next_upgrade(now)
 
     def run(self, refresh, now):
         self.resend_until = now + RESEND_TIME if self.check(refresh) is False else None
@@ -97,7 +123,7 @@ class Scheduler:
         if now >= self.full_at:
             self.quick_at, ran = None, True
             self.run(True, now)
-            self.full_at = now + common.interval_seconds(self.config['interval'])
+            self.full_at = self.slot(now)
             log('Next check: ' + common.stamp(self.full_at))
         elif self.quick_at is not None and now >= self.quick_at:
             self.quick_at, ran = None, True
@@ -108,11 +134,8 @@ class Scheduler:
             elif now >= self.resend_until:
                 self.resend_until = None
                 log('Send to Zabbix: giving up until the next check.')
-        if self.config['auto_upgrade'] == 'yes' and now >= self.upgrade_at:
-            self.upgrade_at = now + common.AUTO_UPGRADE_HOURS * 3600
-            self.upgrade()
-        elif self.config['auto_upgrade'] != 'yes' and now >= self.upgrade_at:
-            self.upgrade_at = now + common.AUTO_UPGRADE_HOURS * 3600
+        if now >= self.upgrade_at:
+            self.look_for_upgrade(now)
 
 
 def run_check(refresh):
@@ -149,17 +172,21 @@ def resend():
     return ok is not False
 
 
-def run_upgrade():
-    """Run zum upgrade outside this service: installing the package restarts zum.service."""
+def run_upgrade(install):
+    """Look for a new zum; with auto-upgrade on, run zum upgrade outside this service (installing
+    the package restarts zum.service). False when GitHub could not be asked."""
     try:
         import zum_upgrade
         latest, newer = zum_upgrade.newer_available()
     except Exception as exc:
-        log('Auto update: cannot check GitHub: %s' % exc)
-        return
+        log('Cannot check GitHub: %s' % exc)
+        return False
     if not newer:
-        log('Auto update: zum %s is the latest version.' % common.VERSION)
-        return
+        log('zum %s is the latest version.' % common.VERSION)
+        return True
+    if not install:
+        log('zum %s is available (zum upgrade).' % latest)
+        return True
     unit = 'zum-upgrade-%d' % int(time.time())
     result = subprocess.run(['systemd-run', '--quiet', '--collect', '--unit=' + unit, common.CLI, 'upgrade', '--cron'],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
@@ -167,6 +194,7 @@ def run_upgrade():
         log('Auto update: installing zum %s (journalctl -u %s).' % (latest, unit))
     else:
         log('Auto update FAILED to start: ' + result.stdout.strip())
+    return True
 
 
 def main():

@@ -136,15 +136,21 @@ def removals_rpm(output):
 
 
 def check_dnf(refresh=True):
-    if refresh:
-        dnf('makecache', '--refresh')
-    else:
-        dnf('makecache')
+    if not refresh:
+        try:  # -C: only the metadata already on this host, nothing is downloaded
+            return query_dnf('-C')
+        except subprocess.CalledProcessError:
+            pass  # no metadata yet
+    dnf('makecache', '--refresh')
+    return query_dnf()
+
+
+def query_dnf(*options):
     fmt = '%{name}.%{arch}\n'
-    updates = rpm_names(dnf('repoquery', '--upgrades', '--latest-limit=1', '--qf', fmt))
-    security = rpm_names(dnf('repoquery', '--upgrades', '--latest-limit=1', '--security', '--qf', fmt)) & updates
+    updates = rpm_names(dnf(*options, 'repoquery', '--upgrades', '--latest-limit=1', '--qf', fmt))
+    security = rpm_names(dnf(*options, 'repoquery', '--upgrades', '--latest-limit=1', '--security', '--qf', fmt)) & updates
     kernel = {p for p in updates if RPM_KERNEL.match(p.rsplit('.', 1)[0])}
-    removals = removals_rpm(dnf('repoquery', '--unneeded', '--qf', '%{name}.%{arch} %{version}-%{release}\n'))
+    removals = removals_rpm(dnf(*options, 'repoquery', '--unneeded', '--qf', '%{name}.%{arch} %{version}-%{release}\n'))
     return {'regular': sorted(updates - security - kernel), 'security': sorted(security - kernel),
             'kernel': sorted(kernel), **removals}
 
@@ -214,14 +220,21 @@ def reboot_status(kind):
 
 # --- State ----------------------------------------------------------------
 
+def version_key(value):
+    return [int(x) for x in re.findall(r'\d+', value)]
+
+
 def github_version(previous):
-    """Latest zum release on GitHub (for the Zabbix upgrade triggers); the last known one if
-    GitHub cannot be reached, '' if never known."""
+    """Latest zum release on GitHub (for the Zabbix upgrade triggers), '' if never known. The
+    service looks every 12 hours; a check asks GitHub only when no version is known yet."""
+    known = (common.read_json(common.LATEST) or {}).get('version') or previous.get('github_version')
+    if known:
+        return max(known, common.VERSION, key=version_key)
     try:
         import zum_upgrade
         return zum_upgrade.latest()[0]
     except Exception:
-        return previous.get('github_version', '')
+        return ''
 
 
 def run(refresh=True, config=None):
@@ -238,6 +251,8 @@ def run(refresh=True, config=None):
         'kernel': previous.get('kernel', 0), 'autoremove': previous.get('autoremove', 0),
         'old_kernels': previous.get('old_kernels', 0), 'reboot_required': 2, 'reboot_reason': '',
         'checked_at': previous.get('checked_at', 0), 'valid': 0, 'error': '',
+        # The last check that also refreshed the repository metadata.
+        'full_checked_at': previous.get('full_checked_at', previous.get('checked_at', 0)),
     }
     try:
         kind = common.package_kind()
@@ -245,6 +260,8 @@ def run(refresh=True, config=None):
         state.update({group: len(packages[group]) for group in GROUPS + REMOVALS})
         state['reboot_required'], state['reboot_reason'] = reboot_status(kind)
         state.update(valid=1, checked_at=int(time.time()))
+        if refresh:
+            state['full_checked_at'] = state['checked_at']
         common.write_json(common.PACKAGES, packages)
     except Exception as exc:  # keep the previous counts; checked_at stays old
         state['error'] = (str(exc) or exc.__class__.__name__)[:400]

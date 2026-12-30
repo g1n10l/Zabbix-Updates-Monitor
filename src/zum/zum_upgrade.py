@@ -7,13 +7,15 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 import zum_common as common
 
-API = 'https://api.github.com/repos/' + common.GITHUB_REPO
+API = 'https://api.github.com/repos/' + common.GITHUB_REPO  # only with a token (private repository)
+WEB = 'https://github.com/' + common.GITHUB_REPO
 SUMS = 'SHA256SUMS'
 LIMIT = 64 * 1024 * 1024
 
@@ -54,6 +56,25 @@ class Redirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def redirect_target(url, timeout=15):
+    """Where a page redirects to, '' when it does not."""
+    request = urllib.request.Request(url, headers={'User-Agent': 'zum/' + common.VERSION}, method='HEAD')
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout):
+            return ''
+    except urllib.error.HTTPError as exc:
+        if exc.code in (301, 302, 303, 307, 308):
+            return exc.headers.get('Location') or ''
+        raise GitHubHTTPError(exc.code) from None
+    except (OSError, ValueError) as exc:
+        raise common.ZumError('Cannot reach GitHub: %s' % exc) from None
+
+
 def fetch(url, binary=False, timeout=15):
     headers = {'User-Agent': 'zum/' + common.VERSION,
                'Accept': 'application/octet-stream' if binary else 'application/vnd.github+json'}
@@ -73,8 +94,36 @@ def fetch(url, binary=False, timeout=15):
     return data
 
 
+def latest_web():
+    """The latest release from the redirect of the public release page. The GitHub API allows only
+    60 anonymous requests an hour per public address, which many hosts behind one address exceed."""
+    try:
+        target = redirect_target(WEB + '/releases/latest')
+    except GitHubHTTPError as exc:
+        if exc.code != 404:
+            raise
+        raise common.ZumError('GitHub repository %s is not accessible (private repository: put a token '
+                              'with Contents: read in %s)' % (common.GITHUB_REPO, common.TOKEN_FILE)) from None
+    start = WEB + '/releases/tag/'
+    if not target.startswith(start):
+        raise common.ZumError('No zum release published on GitHub yet (%s/releases)' % WEB)
+    tag = urllib.parse.unquote(target[len(start):])
+    version = tag.lstrip('v')
+    parse_version(version)
+    return version, {name: '%s/releases/download/%s/%s' % (WEB, tag, name) for name in ('zum.deb', 'zum.rpm', SUMS)}
+
+
 def latest():
-    """Return (version, {asset name: API URL}) of the latest GitHub release."""
+    """Return (version, {asset name: URL}) of the latest GitHub release and remember the version."""
+    version, assets = latest_api() if token() else latest_web()
+    try:
+        common.write_json(common.LATEST, {'version': version, 'at': int(time.time())})
+    except OSError:  # not root, or a full disk
+        pass
+    return version, assets
+
+
+def latest_api():
     try:
         release = json.loads(fetch(API + '/releases/latest').decode('utf-8'))
     except GitHubHTTPError as exc:

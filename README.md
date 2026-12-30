@@ -36,7 +36,7 @@ Network connections:
 |---|---|---|
 | Host → Zabbix server | TCP 10051 | Trap mode |
 | Zabbix server → host | TCP 10050 | Agent mode |
-| Host → GitHub | TCP 443 | At every check (latest zum version) and when zum is upgraded |
+| Host → GitHub | TCP 443 | Every 12 hours (latest zum version) and when zum is upgraded |
 | Host → `repo.zabbix.com` | TCP 443 | Only when zum installs the Zabbix agent |
 
 zum does not change the firewall. Open these ports yourself where needed.
@@ -217,12 +217,22 @@ The master item `zum.raw` receives the whole state as JSON; the other items are 
 
 `zum.service` runs two kinds of checks:
 
-- **Full check**, once per interval: refreshes the repository metadata, then counts the updates.
-- **Refresh**, right after a reboot, one minute after the service restarts and about 10 seconds after packages stop changing (for example after `apt upgrade` or `apt autoremove`): counts again without downloading metadata on APT systems. DNF downloads it only if its cache has expired.
+- **Full check**, once per interval: refreshes the repository metadata, then counts the updates. Each host has its own fixed place in the interval (see [Many hosts](#many-hosts)).
+- **Refresh**, right after a reboot, one minute after the service restarts and about 10 seconds after packages stop changing (for example after `apt upgrade` or `apt autoremove`): counts again from the metadata already on the host, without downloading anything.
 
-The state is kept in `/run/zum`, so it is lost at a reboot. zum then counts the waiting packages and reports as soon as the service starts. In trap mode `Reboot required` and the update and removal problems with nothing left to install close at once. A full check follows about one minute later. In agent mode the problems close when the server next reads the host, within 5 minutes.
+The state is kept in `/run/zum`, so it is lost at a reboot. zum then counts the waiting packages and reports as soon as the service starts. In trap mode `Reboot required` and the update and removal problems with nothing left to install close at once. The full check keeps its usual time; if it was missed while the host was off, it runs within about an hour. In agent mode the problems close when the server next reads the host, within 5 minutes.
 
 If the state cannot be sent, for example because the network is not up yet, zum sends it again every 5 seconds for up to 10 minutes.
+
+### Many hosts
+
+Hosts behind one public address should not all ask a repository or GitHub at the same moment, or the server may refuse them. zum therefore spreads the work:
+
+- **Full checks** are spread over the whole interval: over 24 hours with `1d`, over one hour with `1h`. The place of a host comes from its name and machine ID, so it stays the same.
+- **Looking for a new zum** is spread over 12 hours. If GitHub refuses, the host tries again after 1, 2 and then every 4 hours, each time shifted by up to 30 minutes.
+- Refreshes after a reboot or a package change use only local data.
+
+`zum check`, `zum status` and `zum upgrade` run at once. If you start them on many hosts together, they are not spread.
 
 ### Package groups
 
@@ -264,20 +274,21 @@ zum keeps the previous counts, sets `zum.valid` to 0 and puts the reason in `zum
 sudo zum upgrade
 ```
 
-This downloads the latest GitHub release, verifies its SHA-256 checksum, package name and version, and installs it. `zum enable auto-upgrade` does the same automatically every 12 hours. It is off by default.
+This downloads the latest GitHub release, verifies its SHA-256 checksum, package name and version, and installs it. `zum enable auto-upgrade` does the same automatically every 12 hours, at a different time on each host. It is off by default.
 
 **Import the template of the new release as well.** Until you do, Zabbix reports `Upgrade zum template to X` for upgraded hosts. After you do, hosts still running an older version report `Upgrade zum to X`.
 
-GitHub limits anonymous API requests per public IP address. If many hosts share one address, `zum version` may report that it cannot check GitHub. In that case, put a GitHub token in `/etc/zum/github-token`, owned by root with mode 600. Update checks and reporting to Zabbix work without GitHub.
+zum reads the latest version from the public release page, not from the GitHub API, which allows only 60 anonymous requests per hour from one address. Only a private repository needs a token, in `/etc/zum/github-token`, owned by root with mode 600; zum then uses the API. Update checks and reporting to Zabbix work without GitHub.
 
 ## Files
 
 | Path | Content |
 |---|---|
 | `/etc/zum/zum.conf` | Configuration |
-| `/etc/zum/github-token` | Optional GitHub token |
+| `/etc/zum/github-token` | GitHub token, only for a private repository |
 | `/run/zum/state.json` | Last state, as sent to Zabbix |
 | `/var/lib/zum/state.json` | Last good state, kept over a reboot: if the first check fails, the old numbers are reported instead of 0 |
+| `/var/lib/zum/github.json` | Latest zum version seen on GitHub |
 | `/run/zum/packages.json` | Names and versions of the waiting packages |
 | `/run/zum/sender.json` | Result of the last send (trap mode) |
 | `/etc/zabbix/zum-agent.conf` | `UserParameter` for the key `zum.raw` (agent mode) |

@@ -9,7 +9,7 @@ import socket
 import subprocess
 import tempfile
 
-VERSION = '0.1.0-16'
+VERSION = '0.1.0-17'
 NAME = 'Zabbix Updates Monitor'
 GITHUB_REPO = 'g1n10l/Zabbix-Updates-Monitor'
 
@@ -22,6 +22,7 @@ PACKAGES = RUN / 'packages.json'
 SENDER_STATUS = RUN / 'sender.json'
 # The last good state, kept over a reboot (/run is not).
 SAVED = Path(os.environ.get('ZUM_VAR', '/var/lib/zum')) / 'state.json'
+LATEST = SAVED.parent / 'github.json'  # the last zum version seen on GitHub
 HOSTNAME_FILE = Path(os.environ.get('ZUM_HOSTNAME_FILE', '/etc/hostname'))
 SERVICE = 'zum.service'
 PACKAGE_DB = {'deb': (Path('/var/lib/dpkg/status'), Path('/var/lib/apt/extended_states')),
@@ -182,6 +183,12 @@ def host_spread(modulo, salt=''):
         identity = ''
     digest = hashlib.sha256((salt + socket.gethostname() + identity).encode()).hexdigest()
     return int(digest, 16) % modulo
+
+
+def next_slot(after, period, salt):
+    """The first time after `after` that belongs to this host. Every host has its own fixed place
+    in the period, so that many hosts do not ask the repositories or GitHub together."""
+    return after - (after - host_spread(period, salt)) % period + period
 
 
 def interval_seconds(interval):

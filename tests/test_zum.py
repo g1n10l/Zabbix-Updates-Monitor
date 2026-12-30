@@ -107,27 +107,74 @@ class Common(unittest.TestCase):
 class Daemon(unittest.TestCase):
     """zum.service: the scheduler behind systemctl start/stop."""
 
-    def make(self, now, config=None, checked=0, databases=None):
+    def setUp(self):
+        reset()
+        self.spread = {}  # salt -> place of this host
+        patch = mock.patch.object(common, 'host_spread', side_effect=lambda modulo, salt='': self.spread.get(salt, 0) % modulo)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def make(self, now, config=None, checked=0, databases=None, saved=0, answer=True):
         self.checks, self.upgrades = [], []
         self.config = common.effective(dict(common.DEFAULTS, **(config or {})))
         self.db = databases if databases is not None else {'/var/lib/dpkg/status': 1}
-        return zum_daemon.Scheduler(self.checks.append, lambda: self.upgrades.append(1), now=now,
+        return zum_daemon.Scheduler(self.checks.append, lambda install: self.upgrades.append(install) or answer, now=now,
                                     load=lambda: self.config, state=lambda: {'checked_at': checked},
+                                    saved=lambda: {'checked_at': saved},
                                     databases=lambda: dict(self.db))
 
-    def test_boot_reports_at_once_then_full_check(self):
+    def test_first_start_then_own_place(self):
+        self.spread = {'new': 120, 'check': 5000}
         with contextlib.redirect_stdout(io.StringIO()):
             s = self.make(1000)
             s.tick(1000)
-            self.assertEqual(self.checks, [False], 'state lost at the reboot: report at once')
-            s.tick(1030)
+            self.assertEqual(self.checks, [False], 'report at once')
+            s.tick(1179)
             self.assertEqual(self.checks, [False])
-            s.tick(1061)
-            self.assertEqual(self.checks, [False, True], 'full check after a minute')
-            s.tick(1061 + 86400 - 10)
+            s.tick(1180)
+            self.assertEqual(self.checks, [False, True], 'never checked: within minutes')
+            s.tick(4999)
             self.assertEqual(self.checks, [False, True])
-            s.tick(1061 + 86400)
-            self.assertEqual(self.checks, [False, True, True], 'then every interval (1d)')
+            s.tick(5000)
+            self.assertEqual(self.checks, [False, True, True], "then at this host's place")
+            s.tick(5000 + 86399)
+            self.assertEqual(len(self.checks), 3)
+            s.tick(5000 + 86400)
+            self.assertEqual(len(self.checks), 4, 'every interval (1d)')
+
+    def test_reboot_does_not_ask_the_repositories(self):
+        """After a reboot the state is reported at once from local data; the full check keeps its place."""
+        day = 86400
+        self.spread = {'check': 5000, 'late': 900}
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = self.make(10 * day, saved=9 * day + 5000)
+            s.tick(10 * day)
+            s.tick(10 * day + 4999)
+            self.assertEqual(self.checks, [False])
+            s.tick(10 * day + 5000)
+            self.assertEqual(self.checks, [False, True])
+            s = self.make(10 * day, saved=5 * day)
+            self.assertEqual(s.full_at, 10 * day + 60 + 900, 'off for days: spread over an hour')
+
+    def test_hosts_do_not_run_together(self):
+        """17 hosts started in the same second, with one public address, for two days."""
+        full, looks, start = [], [], 1000 * 86400
+        import hashlib
+        for host in range(17):
+            place = lambda modulo, salt='', host=host: int(hashlib.sha256(('%s-node%d' % (salt, host)).encode()).hexdigest(), 16) % modulo
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(common, 'host_spread', side_effect=place):
+                s = self.make(start, saved=start - 600)
+                now = start
+                while now < start + 2 * 86400:
+                    before = len(self.upgrades), self.checks.count(True)
+                    s.tick(now)
+                    looks += [now] * (len(self.upgrades) - before[0])
+                    full += [now] * (self.checks.count(True) - before[1])
+                    now += 60
+        self.assertEqual((len(full), len(looks)), (17 * 2, 17 * 4), 'nothing skipped or doubled')
+        for times, limit in ((full, 3), (looks, 4)):
+            busiest = max(sum(t <= other < t + 600 for other in times) for t in times)
+            self.assertLessEqual(busiest, limit, 'in any 10 minutes')
 
     def test_failed_send_is_repeated(self):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -167,6 +214,7 @@ class Daemon(unittest.TestCase):
 
     def test_restart_refresh_and_interval_from_last_check(self):
         with contextlib.redirect_stdout(io.StringIO()):
+            self.spread = {'check': (100000 + 5 * 3600) % 21600}
             s = self.make(100000, {'interval': '6h'}, checked=100000 - 3600)
             s.tick(100061)
             self.assertEqual(self.checks, [False], 'service restarted: quick refresh after a minute, without apt-get update')
@@ -194,22 +242,50 @@ class Daemon(unittest.TestCase):
 
     def test_interval_change_reschedules(self):
         with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(zum_daemon, 'mtime', side_effect=[1, 2, 2]):
+            self.spread = {'check': 700}
             s = self.make(0, {'interval': '30d'}, checked=1)
             self.config = common.effective(dict(common.DEFAULTS, interval='1h'))
             s.tick(10)
-        self.assertEqual(s.full_at, max(1 + 3600, 10 + zum_daemon.BOOT_DELAY))
+        self.assertEqual(s.full_at, 700, 'its place in the new interval')
 
-    def test_auto_upgrade_only_when_enabled(self):
+    def test_look_for_upgrade(self):
+        self.spread = {'upgrade': 7200}
+        half = 12 * 3600
         with contextlib.redirect_stdout(io.StringIO()):
-            s = self.make(0, {'auto_upgrade': 'no'}, checked=10 ** 9)
-            s.tick(10 ** 5)
-            self.assertEqual(self.upgrades, [])
-            s = self.make(0, {'auto_upgrade': 'yes'}, checked=10 ** 9)
-            s.tick(10 ** 5)
-            s.tick(10 ** 5 + 60)
-            self.assertEqual(self.upgrades, [1], 'once, then every 12 hours')
-            s.tick(10 ** 5 + 12 * 3600)
-            self.assertEqual(self.upgrades, [1, 1])
+            for choice in ('no', 'yes'):
+                s = self.make(half, {'auto_upgrade': choice}, checked=10 ** 9)
+                s.tick(half + 7199)
+                self.assertEqual(self.upgrades, [])
+                s.tick(half + 7200)
+                s.tick(half + 7300)
+                self.assertEqual(self.upgrades, [choice == 'yes'], 'always look, install only when enabled')
+                s.tick(2 * half + 7200)
+                self.assertEqual(len(self.upgrades), 2, 'every 12 hours')
+
+    def test_look_for_upgrade_after_a_refusal(self):
+        self.spread = {'upgrade': 7200, 'retry 1': 100, 'retry 2': 200, 'retry 3': 300, 'retry 4': 400}
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = self.make(0, checked=10 ** 9, answer=False)
+            now, waits = 7200, []
+            for _ in range(4):
+                s.tick(now)
+                waits.append(s.upgrade_at - now)
+                now = s.upgrade_at
+            self.assertEqual(waits, [3700, 7400, 14700, 14800], '1, 2, 4, 4 hours and a shift')
+            s.upgrade = lambda install: True
+            s.tick(now)
+            self.assertEqual((s.upgrade_at - 7200) % (12 * 3600), 0, 'back to its place')
+
+    def test_run_upgrade(self):
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(zum_daemon.subprocess, 'run') as run:
+            run.return_value.returncode = 0
+            with mock.patch.object(zum_upgrade, 'newer_available', side_effect=common.ZumError('GitHub HTTP 429')):
+                self.assertIs(zum_daemon.run_upgrade(True), False)
+            with mock.patch.object(zum_upgrade, 'newer_available', return_value=('9.0.0-1', True)):
+                self.assertIs(zum_daemon.run_upgrade(False), True)
+                run.assert_not_called()
+                self.assertIs(zum_daemon.run_upgrade(True), True)
+                run.assert_called_once()
 
     def test_service_unit(self):
         unit = (ROOT / 'src' / 'systemd' / 'zum.service').read_text()
@@ -289,11 +365,36 @@ class Check(unittest.TestCase):
                 'regular': ['vim.x86_64'], 'security': ['openssl.x86_64'], 'kernel': [],
                 'autoremove': ['libfoo.x86_64'], 'old_kernels': []})
 
+    def test_refresh_downloads_nothing(self):
+        calls = []
+
+        def dnf(*args):
+            calls.append(args)
+            if args[0] == '-C' and self.no_metadata:
+                raise zum_check.subprocess.CalledProcessError(1, 'dnf')
+            return ''
+        with mock.patch.object(zum_check, 'dnf', side_effect=dnf):
+            self.no_metadata = False
+            zum_check.check_dnf(refresh=False)
+            self.assertEqual([c[:2] for c in calls], [('-C', 'repoquery')] * 3)
+            calls.clear()
+            self.no_metadata = True
+            zum_check.check_dnf(refresh=False)
+            self.assertIn(('makecache', '--refresh'), calls, 'no metadata on this host yet')
+
     def test_github_version(self):
-        with mock.patch.object(zum_upgrade, 'latest', return_value=('0.1.0-20', {})):
-            self.assertEqual(REAL_GITHUB_VERSION({}), '0.1.0-20')
+        newer, older = '9.0.0-10', '0.0.1-1'
+        with mock.patch.object(zum_upgrade, 'latest', return_value=(newer, {})) as latest:
+            self.assertEqual(REAL_GITHUB_VERSION({}), newer, 'nothing known yet: ask')
+            latest.reset_mock()
+            self.assertEqual(REAL_GITHUB_VERSION({'github_version': newer}), newer)
+            common.write_json(common.LATEST, {'version': '9.0.0-9'})
+            self.assertEqual(REAL_GITHUB_VERSION({'github_version': newer}), '9.0.0-9', 'what the service saw')
+            common.write_json(common.LATEST, {'version': older})
+            self.assertEqual(REAL_GITHUB_VERSION({}), common.VERSION, 'never older than the installed one')
+            latest.assert_not_called()
+        common.LATEST.unlink()
         with mock.patch.object(zum_upgrade, 'latest', side_effect=common.ZumError('offline')):
-            self.assertEqual(REAL_GITHUB_VERSION({'github_version': '0.1.0-19'}), '0.1.0-19', 'last known')
             self.assertEqual(REAL_GITHUB_VERSION({}), '')
         common.RUN.mkdir(parents=True)
         with mock.patch.object(common, 'package_kind', return_value='deb'), \
@@ -602,26 +703,49 @@ class Upgrade(unittest.TestCase):
         self.assertGreater(zum_upgrade.parse_version('v0.1.0-2'), zum_upgrade.parse_version('0.1.0-1'))
         self.assertRaises(common.ZumError, zum_upgrade.parse_version, 'latest')
 
+    def test_latest_without_the_api(self):
+        reset()
+        tag = zum_upgrade.WEB + '/releases/tag/v9.0.0-1'
+        with mock.patch.object(zum_upgrade, 'token', return_value=''), \
+                mock.patch.object(zum_upgrade, 'fetch') as fetch, \
+                mock.patch.object(zum_upgrade, 'redirect_target', return_value=tag) as target:
+            version, assets = zum_upgrade.latest()
+            fetch.assert_not_called()
+            self.assertEqual(version, '9.0.0-1')
+            self.assertEqual(assets['zum.deb'], zum_upgrade.WEB + '/releases/download/v9.0.0-1/zum.deb')
+            self.assertEqual(common.read_json(common.LATEST)['version'], '9.0.0-1')
+            for wrong in ('https://example.com/releases/tag/v9.0.0-1', tag + '/../x'):
+                target.return_value = wrong
+                self.assertRaises(common.ZumError, zum_upgrade.latest)
+
     def test_404_messages(self):
+        for answer, text in ((zum_upgrade.WEB + '/releases', 'No zum release published on GitHub yet'),
+                             (zum_upgrade.GitHubHTTPError(404), 'github-token')):
+            with mock.patch.object(zum_upgrade, 'token', return_value=''), \
+                    mock.patch.object(zum_upgrade, 'redirect_target', side_effect=[answer]):
+                with self.assertRaises(common.ZumError) as error:
+                    zum_upgrade.latest()
+            self.assertIn(text, str(error.exception))
+
+    def test_404_messages_with_token(self):
         def no_release(url, binary=False, timeout=15):
             if url.endswith('/releases/latest'):
                 raise zum_upgrade.GitHubHTTPError(404)
             return b'{}'
-        with mock.patch.object(zum_upgrade, 'fetch', side_effect=no_release):
-            with self.assertRaises(common.ZumError) as error:
-                zum_upgrade.latest()
-        self.assertIn('No zum release published on GitHub yet', str(error.exception))
-        self.assertNotIn('token', str(error.exception))
 
         def private(url, binary=False, timeout=15):
             raise zum_upgrade.GitHubHTTPError(404)
-        with mock.patch.object(zum_upgrade, 'fetch', side_effect=private):
-            with self.assertRaises(common.ZumError) as error:
-                zum_upgrade.latest()
-        self.assertIn('not accessible', str(error.exception))
-        self.assertIn('github-token', str(error.exception))
+        for fetch, text in ((no_release, 'No zum release published on GitHub yet'), (private, 'not accessible')):
+            with mock.patch.object(zum_upgrade, 'token', return_value='x'), \
+                    mock.patch.object(zum_upgrade, 'fetch', side_effect=fetch):
+                with self.assertRaises(common.ZumError) as error:
+                    zum_upgrade.latest()
+            self.assertIn(text, str(error.exception))
 
     def test_checksum_mismatch(self):
+        patch = mock.patch.object(zum_upgrade, 'token', return_value='x')  # through the API
+        patch.start()
+        self.addCleanup(patch.stop)
         api = zum_upgrade.API
         release = {'tag_name': 'v9.0.0-1', 'assets': [{'name': 'zum.deb', 'url': api + '/releases/assets/1'},
                                                       {'name': 'SHA256SUMS', 'url': api + '/releases/assets/2'}]}
