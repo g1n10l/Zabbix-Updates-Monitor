@@ -756,6 +756,7 @@ class Tui(unittest.TestCase):
         self.assertEqual(result['auto_upgrade'], 'yes')
         self.assertEqual(result['update_check'], '24h', 'picked from the list')
         self.assertIn('ZUM update check', text)
+        self.assertIn('Specially for Iron Wolf :)', text)
         self.assertIn('System update check', text)
 
 

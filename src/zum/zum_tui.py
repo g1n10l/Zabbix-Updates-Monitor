@@ -8,6 +8,8 @@ INTERVALS = list(common.INTERVALS)
 UPDATE_CHECKS = list(common.UPDATE_CHECKS)
 WIDTH, HEIGHT = 66, 19
 LABEL = 27
+HELP = 'Tab/arrows move   Enter/Space choose   Esc quit'
+DEDICATION = 'Specially for Iron Wolf :)'
 
 
 class Form:
@@ -114,8 +116,10 @@ def draw(screen, form):
         put(screen, 0, 0, 'Terminal too small: need %dx%d' % (WIDTH + 2, HEIGHT + 2))
         screen.refresh()
         return None
-    put(screen, rows - 1, 1, 'Tab/arrows move   Enter/Space choose   Esc quit',
-        curses.color_pair(1))
+    put(screen, rows - 1, 1, HELP, curses.color_pair(1))
+    in_corner = cols >= len(HELP) + len(DEDICATION) + 4
+    if in_corner:
+        put(screen, rows - 1, cols - len(DEDICATION) - 1, DEDICATION, curses.color_pair(1))
     screen.refresh()
     win = curses.newwin(HEIGHT, WIDTH, (rows - HEIGHT) // 2, (cols - WIDTH) // 2)
     win.bkgd(' ', curses.color_pair(2))
@@ -123,6 +127,8 @@ def draw(screen, form):
     win.box()
     title = ' %s (zum) %s ' % (common.NAME, common.VERSION)
     put(win, 0, (WIDTH - len(title)) // 2, title, curses.color_pair(2) | curses.A_BOLD)
+    if not in_corner:  # narrow terminal: on the frame, not over the help
+        put(win, HEIGHT - 1, WIDTH - len(DEDICATION) - 3, ' ' + DEDICATION + ' ', curses.color_pair(2))
     field = lambda i: curses.color_pair(4) | curses.A_BOLD if form.focus == i else curses.color_pair(3)
     x = 2 + LABEL
     y = 2
