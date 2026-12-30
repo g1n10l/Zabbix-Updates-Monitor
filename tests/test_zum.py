@@ -16,7 +16,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = Path(tempfile.mkdtemp(prefix='zum-test-'))
-os.environ.update(ZUM_ETC=str(WORK / 'etc'), ZUM_RUN=str(WORK / 'run'),
+os.environ.update(ZUM_ETC=str(WORK / 'etc'), ZUM_RUN=str(WORK / 'run'), ZUM_VAR=str(WORK / 'var'),
                   ZUM_HOSTNAME_FILE=str(WORK / 'hostname'), ZUM_ZABBIX_ETC=str(WORK / 'zabbix'))
 (WORK / 'hostname').write_text('host-from-file\n')
 sys.path.insert(0, str(ROOT / 'src' / 'zum'))
@@ -37,7 +37,7 @@ import zum_repo  # noqa: E402
 
 def reset():
     import shutil
-    for name in ('etc', 'run', 'cron.d', 'zabbix'):
+    for name in ('etc', 'run', 'var', 'cron.d', 'zabbix'):
         shutil.rmtree(WORK / name, ignore_errors=True)
 
 
@@ -115,23 +115,61 @@ class Daemon(unittest.TestCase):
                                     load=lambda: self.config, state=lambda: {'checked_at': checked},
                                     databases=lambda: dict(self.db))
 
-    def test_first_check_one_minute_after_start(self):
+    def test_boot_reports_at_once_then_full_check(self):
         with contextlib.redirect_stdout(io.StringIO()):
             s = self.make(1000)
+            s.tick(1000)
+            self.assertEqual(self.checks, [False], 'state lost at the reboot: report at once')
             s.tick(1030)
-            self.assertEqual(self.checks, [])
+            self.assertEqual(self.checks, [False])
             s.tick(1061)
-            self.assertEqual(self.checks, [True], 'never checked: full check after a minute')
+            self.assertEqual(self.checks, [False, True], 'full check after a minute')
             s.tick(1061 + 86400 - 10)
-            self.assertEqual(self.checks, [True])
+            self.assertEqual(self.checks, [False, True])
             s.tick(1061 + 86400)
-            self.assertEqual(self.checks, [True, True], 'then every interval (1d)')
+            self.assertEqual(self.checks, [False, True, True], 'then every interval (1d)')
 
-    def test_boot_refresh_and_interval_from_last_check(self):
+    def test_failed_send_is_repeated(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = self.make(1000)
+            sent, answers = [], [False, False, True]
+            s.check = lambda refresh: self.checks.append(refresh) or False
+            s.resend = lambda: sent.append(1) or answers.pop(0)
+            s.tick(1000)
+            self.assertEqual((self.checks, sent), ([False], []))
+            for now in (1015, 1030, 1045):
+                s.tick(now)
+            self.assertEqual(self.checks, [False], 'only sent again, not checked again')
+            self.assertEqual(len(sent), 3, 'at every tick until it is accepted')
+            s.tick(1050)
+            self.assertEqual(len(sent), 3)
+
+    def test_failed_send_gives_up(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = self.make(1000, checked=999)
+            sent = []
+            s.check = lambda refresh: False
+            s.resend = lambda: sent.append(1) and False
+            s.tick(1060)
+            for now in range(1075, 1060 + zum_daemon.RESEND_TIME + 300, 15):
+                s.tick(now)
+            self.assertEqual(len(sent), zum_daemon.RESEND_TIME // 15)
+
+    def test_run_check_and_resend_results(self):
+        state = {'valid': 1, 'regular': 0, 'security': 0, 'kernel': 0, 'autoremove': 0,
+                 'old_kernels': 0, 'reboot_required': 0}
+        for result, sent, done in (((True, 'ok'), True, True), ((False, 'no route'), False, False),
+                                   ((None, 'agent'), None, True)):
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(zum_check, 'run', return_value=state), \
+                    mock.patch.object(zum_sender, 'publish', return_value=result):
+                self.assertIs(zum_daemon.run_check(False), sent)
+                self.assertIs(zum_daemon.resend(), done)
+
+    def test_restart_refresh_and_interval_from_last_check(self):
         with contextlib.redirect_stdout(io.StringIO()):
             s = self.make(100000, {'interval': '6h'}, checked=100000 - 3600)
             s.tick(100061)
-            self.assertEqual(self.checks, [False], 'after boot: quick refresh without apt-get update')
+            self.assertEqual(self.checks, [False], 'service restarted: quick refresh after a minute, without apt-get update')
             s.tick(100000 + 5 * 3600 - 1)
             self.assertEqual(self.checks, [False])
             s.tick(100000 + 5 * 3600)
@@ -145,8 +183,14 @@ class Daemon(unittest.TestCase):
             self.db['/var/lib/dpkg/status'] = 2
             s.tick(100)
             self.assertEqual(self.checks, [])
-            s.tick(160)
-            self.assertEqual(self.checks, [False], 'refresh one minute after the packages changed')
+            self.db['/var/lib/dpkg/status'] = 3
+            s.tick(105)
+            s.tick(110)
+            self.assertEqual(self.checks, [], 'packages still changing')
+            s.tick(115)
+            self.assertEqual(self.checks, [False], 'refresh once they have not changed for 10 s')
+            s.tick(200)
+            self.assertEqual(self.checks, [False])
 
     def test_interval_change_reschedules(self):
         with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(zum_daemon, 'mtime', side_effect=[1, 2, 2]):
@@ -209,6 +253,42 @@ class Check(unittest.TestCase):
         self.assertEqual(zum_check.rpm_names('\nbash.x86_64\nkernel.x86_64\n'), {'bash.x86_64', 'kernel.x86_64'})
         self.assertRaises(common.ZumError, zum_check.rpm_names, 'Last metadata expiration check')
 
+    def test_removals_deb(self):
+        """Old kernels are counted by version, not by package."""
+        self.assertEqual(zum_check.removals_deb([
+            'libnm0', 'linux-image-6.12.86+deb13-amd64', 'linux-headers-6.12.86+deb13-amd64',
+            'linux-headers-6.12.86+deb13-common', 'linux-kbuild-6.12.86+deb13', 'linux-image-6.1.0-28-amd64',
+            'linux-image-6.8.0-45-generic', 'linux-modules-6.8.0-45-generic', 'linux-headers-6.8.0-45',
+            'linux-libc-dev']),
+            {'autoremove': ['libnm0', 'linux-libc-dev'], 'old_kernels': ['6.1.0-28', '6.12.86+deb13', '6.8.0-45']})
+        self.assertEqual(zum_check.removals_deb([]), {'autoremove': [], 'old_kernels': []})
+
+    def test_removable_deb(self):
+        def package(name, installed=True, auto=True, state=1):
+            return mock.Mock(is_installed=installed, is_auto_removable=auto, _pkg=mock.Mock(selected_state=state)), name
+        cache = []
+        for item, name in (package('unused'), package('needed', auto=False), package('gone', installed=False),
+                           package('held', state=2)):
+            item.name = name
+            cache.append(item)
+        self.assertEqual(zum_check.removable_deb(cache, 2), ['unused'])
+
+    def test_removals_rpm(self):
+        output = ('\nlibfoo.x86_64 1.2-3.el10\nkernel-core.x86_64 6.12.0-55.el10\n'
+                  'kernel-modules.x86_64 6.12.0-55.el10\n')
+        self.assertEqual(zum_check.removals_rpm(output),
+                         {'autoremove': ['libfoo.x86_64'], 'old_kernels': ['6.12.0-55.el10']})
+        self.assertRaises(common.ZumError, zum_check.removals_rpm, 'Last metadata expiration check')
+
+    def test_check_dnf(self):
+        answers = {'--unneeded': 'libfoo.x86_64 1.2-3.el10\n', '--security': 'openssl.x86_64\n',
+                   '--upgrades': 'openssl.x86_64\nvim.x86_64\n', 'makecache': ''}
+        with mock.patch.object(zum_check, 'dnf', side_effect=lambda *args: next(
+                value for key, value in answers.items() if key in args)):
+            self.assertEqual(zum_check.check_dnf(), {
+                'regular': ['vim.x86_64'], 'security': ['openssl.x86_64'], 'kernel': [],
+                'autoremove': ['libfoo.x86_64'], 'old_kernels': []})
+
     def test_github_version(self):
         with mock.patch.object(zum_upgrade, 'latest', return_value=('0.1.0-20', {})):
             self.assertEqual(REAL_GITHUB_VERSION({}), '0.1.0-20')
@@ -217,7 +297,7 @@ class Check(unittest.TestCase):
             self.assertEqual(REAL_GITHUB_VERSION({}), '')
         common.RUN.mkdir(parents=True)
         with mock.patch.object(common, 'package_kind', return_value='deb'), \
-                mock.patch.object(zum_check, 'check_apt', return_value={'regular': [], 'security': [], 'kernel': []}), \
+                mock.patch.object(zum_check, 'check_apt', return_value={'regular': [], 'security': [], 'kernel': [], 'autoremove': [], 'old_kernels': []}), \
                 mock.patch.object(zum_check, 'reboot_status', return_value=(0, '')), \
                 mock.patch.object(zum_check, 'github_version', return_value=''):
             self.assertNotIn('github_version', zum_check.run(config=dict(common.DEFAULTS)), 'unknown: left out')
@@ -225,7 +305,8 @@ class Check(unittest.TestCase):
                 self.assertEqual(zum_check.run(config=dict(common.DEFAULTS))['github_version'], '0.1.0-20')
 
     def test_run_success_and_error(self):
-        packages = {'regular': ['vim 2'], 'security': ['openssl 3', 'curl 8'], 'kernel': ['linux-image-amd64 6']}
+        packages = {'regular': ['vim 2'], 'security': ['openssl 3', 'curl 8'], 'kernel': ['linux-image-amd64 6'],
+                   'autoremove': ['libnm0', 'python3-attr'], 'old_kernels': ['6.12.86+deb13']}
         with mock.patch.object(common, 'package_kind', return_value='deb'), \
                 mock.patch.object(zum_check, 'check_apt', return_value=packages), \
                 mock.patch.object(zum_check, 'reboot_status', return_value=(1, 'newer kernel installed')):
@@ -243,6 +324,31 @@ class Check(unittest.TestCase):
             failed = zum_check.run(config=dict(common.DEFAULTS))
         self.assertEqual((failed['valid'], failed['security'], failed['checked_at']), (0, 2, checked))
         self.assertEqual(failed['error'], 'apt broken')
+
+    def test_after_reboot(self):
+        """/run is empty after a reboot: 0 is reported only when the check really found nothing."""
+        import shutil
+        waiting = {'regular': ['vim 2'], 'security': ['openssl 3', 'curl 8'], 'kernel': ['linux-image-amd64 6'],
+                   'autoremove': ['libnm0', 'python3-attr'], 'old_kernels': ['6.12.86+deb13']}
+        nothing = {'regular': [], 'security': [], 'kernel': [], 'autoremove': [], 'old_kernels': []}
+        numbers = lambda state: (state['valid'], state['regular'], state['security'], state['kernel'],
+                                 state['autoremove'], state['old_kernels'], state['reboot_required'])
+        config = dict(common.DEFAULTS)
+        with mock.patch.object(common, 'package_kind', return_value='deb'), \
+                mock.patch.object(zum_check, 'reboot_status', return_value=(0, '')), \
+                mock.patch.object(zum_check, 'check_apt', return_value=waiting) as check:
+            self.assertEqual(numbers(zum_check.run(config=config)), (1, 1, 2, 1, 2, 1, 0))
+            shutil.rmtree(common.RUN)
+            check.side_effect = RuntimeError('apt broken')
+            failed = zum_check.run(refresh=False, config=config)
+            self.assertEqual(numbers(failed), (0, 1, 2, 1, 2, 1, 0), 'failed check: the old numbers, problems stay')
+            self.assertGreater(failed['checked_at'], 0, 'no false "No updates check" problem')
+            shutil.rmtree(common.RUN)
+            check.side_effect, check.return_value = None, nothing
+            self.assertEqual(numbers(zum_check.run(refresh=False, config=config)), (1, 0, 0, 0, 0, 0, 0), 'all closed')
+            shutil.rmtree(common.RUN)
+            check.side_effect = RuntimeError('apt broken')
+            self.assertEqual(numbers(zum_check.run(refresh=False, config=config)), (0, 0, 0, 0, 0, 0, 0))
 
     def test_reboot_status(self):
         with mock.patch.object(zum_check, 'reboot_marker', return_value=0), \
@@ -365,7 +471,7 @@ class Cli(unittest.TestCase):
         common.RUN.mkdir(parents=True)
         common.write_json(common.STATE, {'valid': 1, 'checked_at': 1, 'regular': 1, 'security': 0, 'kernel': 0,
                                          'reboot_required': 1, 'reboot_reason': 'newer kernel installed'})
-        common.write_json(common.PACKAGES, {'regular': ['vim 2'], 'security': [], 'kernel': []})
+        common.write_json(common.PACKAGES, {'regular': ['vim 2'], 'security': [], 'kernel': [], 'autoremove': [], 'old_kernels': []})
         with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)):
             code, out, _ = self.run_cli('status', '--cached')
         self.assertEqual(code, 0)
@@ -383,10 +489,22 @@ class Cli(unittest.TestCase):
             out = self.run_cli('status', '--cached')[1]
         self.assertIn('ZUM auto update: on (interval 12h)\n', out)
 
+    def test_status_removals(self):
+        common.RUN.mkdir(parents=True)
+        for packages, kernels in ((9, 1), (0, 0)):
+            common.write_json(common.STATE, {'valid': 1, 'checked_at': 1, 'autoremove': packages,
+                                             'old_kernels': kernels, 'reboot_required': 0})
+            with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)):
+                out = self.run_cli('status', '--cached')[1]
+            suffix = ' to remove' if packages else ''
+            self.assertIn('Unused packages:   %d%s\nOld kernels:       %d%s\n' % (packages, suffix, kernels, suffix), out)
+            self.assertEqual('autoremove' in out, bool(packages), 'the command only when there is something')
+
     def test_status_check_line(self):
         """zum status: "Checking pending updates ... OK", no separate "Check OK: ..." summary."""
         common.RUN.mkdir(parents=True)
-        state = {'valid': 1, 'checked_at': 1, 'regular': 2, 'security': 0, 'kernel': 0, 'reboot_required': 0}
+        state = {'valid': 1, 'checked_at': 1, 'regular': 2, 'security': 0, 'kernel': 0, 'autoremove': 0,
+                 'old_kernels': 0, 'reboot_required': 0}
         with mock.patch.object(zum_upgrade, 'newer_available', return_value=('0.1.0-1', False)), \
                 mock.patch.object(zum_check, 'run', return_value=state):
             out = self.run_cli('status', publish=(False, 'processed: 0; failed: 1'))[1]
@@ -555,7 +673,12 @@ class Templates(unittest.TestCase):
                 priorities[trig['tags'][1]['value']] = trig['priority']
             self.assertEqual(priorities, {'regular': 'INFO', 'security': 'WARNING', 'kernel': 'AVERAGE',
                                           'reboot': 'HIGH', 'upgrade': 'WARNING', 'template': 'WARNING',
-                                          'overdue': 'WARNING'})
+                                          'overdue': 'WARNING', 'autoremove': 'INFO', 'old_kernels': 'INFO'})
+            self.assertEqual(names['autoremove'], 'Unused packages to remove {ITEM.LASTVALUE1}')
+            self.assertEqual(names['old_kernels'], 'Old kernel versions to remove {ITEM.LASTVALUE1}')
+            for key in ('zum.autoremove', 'zum.old_kernels'):
+                item = next(i for i in template['items'] if i['key'] == key)
+                self.assertEqual(item['preprocessing'][0]['error_handler_params'], '0', 'older zum')
             self.assertEqual(names['upgrade'], 'Upgrade zum to {ITEM.LASTVALUE2}')
             self.assertEqual(names['template'], 'Upgrade zum template to {ITEM.LASTVALUE2}')
             by = {trig['tags'][1]['value']: trig for trig in data['triggers']}
@@ -577,7 +700,7 @@ class Templates(unittest.TestCase):
         build = runpy.run_path(str(ROOT / 'build' / 'templates.py'))
         for kind in ('agent', 'trap'):
             triggers = build['template'](kind)['zabbix_export']['triggers']
-            for group in ('regular', 'security', 'kernel'):
+            for group in ('regular', 'security', 'kernel', 'autoremove', 'old_kernels'):
                 expression = next(x['expression'] for x in triggers if x['tags'][1]['value'] == group)
                 item = '/zum-%s/zum.%s' % (kind, group)
                 match = re.fullmatch(r'last\(I\)>0 and \(last\(I\)=last\(I,#2\) or nodata\(I,30s\)=1\)'

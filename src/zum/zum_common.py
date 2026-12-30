@@ -9,7 +9,7 @@ import socket
 import subprocess
 import tempfile
 
-VERSION = '0.1.0-15'
+VERSION = '0.1.0-16'
 NAME = 'Zabbix Updates Monitor'
 GITHUB_REPO = 'g1n10l/Zabbix-Updates-Monitor'
 
@@ -20,9 +20,11 @@ RUN = Path(os.environ.get('ZUM_RUN', '/run/zum'))
 STATE = RUN / 'state.json'
 PACKAGES = RUN / 'packages.json'
 SENDER_STATUS = RUN / 'sender.json'
+# The last good state, kept over a reboot (/run is not).
+SAVED = Path(os.environ.get('ZUM_VAR', '/var/lib/zum')) / 'state.json'
 HOSTNAME_FILE = Path(os.environ.get('ZUM_HOSTNAME_FILE', '/etc/hostname'))
 SERVICE = 'zum.service'
-PACKAGE_DB = {'deb': (Path('/var/lib/dpkg/status'),),
+PACKAGE_DB = {'deb': (Path('/var/lib/dpkg/status'), Path('/var/lib/apt/extended_states')),
               'rpm': (Path('/var/lib/rpm/rpmdb.sqlite'), Path('/var/lib/rpm/Packages'))}
 CLI = '/usr/bin/zum'
 

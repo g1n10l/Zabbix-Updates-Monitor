@@ -11,9 +11,10 @@ import time
 
 import zum_common as common
 
-TICK = 15                 # seconds between two looks at the clock, config and package database
-BOOT_DELAY = 60           # refresh the state one minute after the service starts (boot)
-PACKAGE_DELAY = 60        # and one minute after packages were installed or removed
+TICK = 5                  # seconds between two looks at the clock, config and package database
+BOOT_DELAY = 60           # refresh the state one minute after the service starts
+RESEND_TIME = 600         # a state that could not be sent is sent again at every tick for this long
+PACKAGE_DELAY = 10        # and once packages have not changed for 10 s (e.g. after apt autoremove)
 UPGRADE_FIRST_DELAY = 300  # first auto update look a few minutes after the start
 
 
@@ -49,8 +50,10 @@ def describe(config):
 class Scheduler:
     """Decides what to do at each tick; the actions are injected so that tests can run it."""
 
-    def __init__(self, check, upgrade, now=None, load=None, state=None, databases=None):
-        self.check, self.upgrade = check, upgrade
+    def __init__(self, check, upgrade, now=None, load=None, state=None, databases=None, resend=None):
+        self.check, self.upgrade = check, upgrade  # check() returns False when the state was not sent
+        self.resend = resend or (lambda: True)
+        self.resend_until = None
         self.load = load or (lambda: common.effective(common.load_config()))
         self.state = state or (lambda: common.read_json(common.STATE, {}) or {})
         self.databases = databases or (lambda: {str(p): mtime(p) for p in package_databases()})
@@ -58,7 +61,9 @@ class Scheduler:
         self.config = self.load()
         self.config_stamp = mtime(common.CONFIG)
         self.packages = self.databases()
-        self.quick_at = now + BOOT_DELAY
+        # The state is lost at a reboot: report at once, so that "Reboot required" closes
+        # without waiting for the full check.
+        self.quick_at = now + BOOT_DELAY if self.state().get('checked_at') else now
         self.full_at = self.next_full(now)
         self.upgrade_at = now + UPGRADE_FIRST_DELAY + common.host_spread(600, 'upgrade')
 
@@ -70,7 +75,11 @@ class Scheduler:
         due = checked + common.interval_seconds(self.config['interval'])
         return max(due, now + BOOT_DELAY)
 
+    def run(self, refresh, now):
+        self.resend_until = now + RESEND_TIME if self.check(refresh) is False else None
+
     def tick(self, now):
+        ran = False
         stamp = mtime(common.CONFIG)
         if stamp != self.config_stamp:
             self.config_stamp = stamp
@@ -86,13 +95,19 @@ class Scheduler:
             self.quick_at = now + PACKAGE_DELAY
             log('Packages changed: refreshing the state in %d s.' % PACKAGE_DELAY)
         if now >= self.full_at:
-            self.quick_at = None
-            self.check(True)
+            self.quick_at, ran = None, True
+            self.run(True, now)
             self.full_at = now + common.interval_seconds(self.config['interval'])
             log('Next check: ' + common.stamp(self.full_at))
         elif self.quick_at is not None and now >= self.quick_at:
-            self.quick_at = None
-            self.check(False)
+            self.quick_at, ran = None, True
+            self.run(False, now)
+        if self.resend_until is not None and not ran:
+            if self.resend():
+                self.resend_until = None
+            elif now >= self.resend_until:
+                self.resend_until = None
+                log('Send to Zabbix: giving up until the next check.')
         if self.config['auto_upgrade'] == 'yes' and now >= self.upgrade_at:
             self.upgrade_at = now + common.AUTO_UPGRADE_HOURS * 3600
             self.upgrade()
@@ -101,6 +116,7 @@ class Scheduler:
 
 
 def run_check(refresh):
+    """Check and send; False when the state could not be sent (the scheduler sends it again)."""
     import zum_check
     import zum_sender
     kind = 'Check' if refresh else 'Refresh'
@@ -111,15 +127,26 @@ def run_check(refresh):
         return
     if state['valid']:
         reboot = {0: 'no', 1: 'YES (%s)' % state.get('reboot_reason', ''), 2: 'unknown'}[state['reboot_required']]
-        log('%s OK: regular %d, security %d, kernel %d, reboot required %s'
-            % (kind, state['regular'], state['security'], state['kernel'], reboot))
+        log('%s OK: regular %d, security %d, kernel %d, to remove: packages %d, old kernels %d, reboot required %s'
+            % (kind, state['regular'], state['security'], state['kernel'], state['autoremove'],
+               state['old_kernels'], reboot))
     else:
         log('%s FAILED: %s' % (kind, state['error']))
     ok, message = zum_sender.publish(state)
     if ok is True:
         log('Sent to Zabbix: ' + message)
     elif ok is False:
-        log('Send to Zabbix FAILED: ' + message)
+        log('Send to Zabbix FAILED: %s (trying again every %d s)' % (message, TICK))
+    return ok
+
+
+def resend():
+    """Send the last state again; True when there is nothing more to send."""
+    import zum_sender
+    ok, message = zum_sender.publish()
+    if ok:
+        log('Sent to Zabbix: ' + message)
+    return ok is not False
 
 
 def run_upgrade():
@@ -147,7 +174,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *a: stopping.append(1))
     signal.signal(signal.SIGINT, lambda *a: stopping.append(1))
     common.RUN.mkdir(mode=0o755, parents=True, exist_ok=True)
-    scheduler = Scheduler(run_check, run_upgrade)
+    scheduler = Scheduler(run_check, run_upgrade, resend=resend)
     log('%s (zum) %s started: %s' % (common.NAME, common.VERSION, describe(scheduler.config)))
     log('Next check: ' + common.stamp(scheduler.full_at))
     while not stopping:

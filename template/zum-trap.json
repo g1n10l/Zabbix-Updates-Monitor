@@ -12,10 +12,10 @@
         "uuid": "02133b36023c4b208898e95e44651520",
         "template": "zum-trap",
         "name": "Zabbix Updates Monitor (trap)",
-        "description": "Pending package updates reported by zum 0.1.0-15. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
+        "description": "Pending package updates reported by zum 0.1.0-16. The host sends the state itself (zum set communication trap) to port 10051 of the Zabbix server. Do not link zum-agent and zum-trap to the same host.",
         "vendor": {
           "name": "G1n10L",
-          "version": "0.1.0-15"
+          "version": "0.1.0-16"
         },
         "groups": [
           {
@@ -105,6 +105,62 @@
                 "parameters": [
                   "$.kernel"
                 ]
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ]
+          },
+          {
+            "uuid": "8e8de62e61b14366aae67a3dd368e2e7",
+            "name": "ZUM: unused packages to remove",
+            "type": "DEPENDENT",
+            "key": "zum.autoremove",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.autoremove"
+                ],
+                "error_handler": "CUSTOM_VALUE",
+                "error_handler_params": "0"
+              }
+            ],
+            "master_item": {
+              "key": "zum.raw"
+            },
+            "tags": [
+              {
+                "tag": "component",
+                "value": "zum"
+              }
+            ]
+          },
+          {
+            "uuid": "31cfe9fb5074467395e242ab9aa6f804",
+            "name": "ZUM: old kernel versions to remove",
+            "type": "DEPENDENT",
+            "key": "zum.old_kernels",
+            "delay": "0",
+            "history": "30d",
+            "value_type": "UNSIGNED",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.old_kernels"
+                ],
+                "error_handler": "CUSTOM_VALUE",
+                "error_handler_params": "0"
               }
             ],
             "master_item": {
@@ -369,12 +425,12 @@
         "macros": [
           {
             "macro": "{$ZUM.VERSION}",
-            "value": "0.1.0-15",
+            "value": "0.1.0-16",
             "description": "zum version of this template."
           },
           {
             "macro": "{$ZUM.VERSION.CODE}",
-            "value": "10015",
+            "value": "10016",
             "description": "Numeric zum version of this template; compared with zum.version.code of the host."
           },
           {
@@ -565,6 +621,44 @@
           }
         ],
         "opdata": "Last check: {ITEM.LASTVALUE1}"
+      },
+      {
+        "uuid": "aebbe19054e845f597668a933e3f28ee",
+        "expression": "last(/zum-trap/zum.autoremove)>0 and (last(/zum-trap/zum.autoremove)=last(/zum-trap/zum.autoremove,#2) or nodata(/zum-trap/zum.autoremove,30s)=1)",
+        "name": "Unused packages to remove",
+        "priority": "INFO",
+        "description": "Packages installed as dependencies that nothing needs any more. Check the list, then run apt autoremove (dnf autoremove).",
+        "tags": [
+          {
+            "tag": "component",
+            "value": "zum"
+          },
+          {
+            "tag": "zum",
+            "value": "autoremove"
+          }
+        ],
+        "opdata": "Packages: {ITEM.LASTVALUE1}",
+        "event_name": "Unused packages to remove {ITEM.LASTVALUE1}"
+      },
+      {
+        "uuid": "e8dd736171174509a3b0e1ffa283e278",
+        "expression": "last(/zum-trap/zum.old_kernels)>0 and (last(/zum-trap/zum.old_kernels)=last(/zum-trap/zum.old_kernels,#2) or nodata(/zum-trap/zum.old_kernels,30s)=1)",
+        "name": "Old kernel versions to remove",
+        "priority": "INFO",
+        "description": "Old kernel versions that the package system no longer keeps. Run apt autoremove (dnf autoremove).",
+        "tags": [
+          {
+            "tag": "component",
+            "value": "zum"
+          },
+          {
+            "tag": "zum",
+            "value": "old_kernels"
+          }
+        ],
+        "opdata": "Versions: {ITEM.LASTVALUE1}",
+        "event_name": "Old kernel versions to remove {ITEM.LASTVALUE1}"
       }
     ]
   }

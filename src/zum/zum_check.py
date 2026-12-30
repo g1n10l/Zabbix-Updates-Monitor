@@ -17,6 +17,9 @@ REBOOT_MARKER = Path('/run/reboot-required')
 BOOT_DIR = Path('/boot')
 DNF = Path('/usr/bin/dnf')
 GROUPS = ('regular', 'security', 'kernel')
+# What apt autoremove / dnf autoremove would remove: packages, and versions of old kernels.
+REMOVALS = ('autoremove', 'old_kernels')
+KERNEL_VERSION = re.compile(r'-(\d+(?:\.\d+)+(?:\+[A-Za-z0-9.]+)?(?:-\d+)?)(?=-|$)')
 
 
 # --- APT (Debian, Ubuntu) -------------------------------------------------
@@ -51,6 +54,24 @@ def classify_deb(name, archives):
     return 'regular'
 
 
+def removals_deb(names):
+    """Split the packages of apt autoremove: one kernel version is several packages (image,
+    headers, modules, ...), so kernels are counted by version."""
+    result = {group: set() for group in REMOVALS}
+    for name in names:
+        version = KERNEL_VERSION.search(name) if DEB_KERNEL.match(name) else None
+        if version:
+            result['old_kernels'].add(version.group(1))
+        else:
+            result['autoremove'].add(name)
+    return {group: sorted(result[group]) for group in REMOVALS}
+
+
+def removable_deb(cache, hold):
+    """Names of the installed packages apt autoremove would remove (it leaves held ones)."""
+    return [p.name for p in cache if p.is_installed and p.is_auto_removable and p._pkg.selected_state != hold]
+
+
 def check_apt(refresh=True):
     env = dict(os.environ, LC_ALL='C', DEBIAN_FRONTEND='noninteractive')
     if refresh:
@@ -60,7 +81,10 @@ def check_apt(refresh=True):
                        check=True, timeout=900, env=env, stdout=subprocess.DEVNULL)
     wait_for_apt()
     import apt  # python3-apt; only on Debian-based systems
+    import apt_pkg
     cache = apt.Cache()
+    # Before the upgrade plan below, which changes what is needed.
+    removals = removals_deb(removable_deb(cache, apt_pkg.SELSTATE_HOLD))
     # The full-upgrade plan includes new kernel packages; nothing is installed.
     cache.upgrade(dist_upgrade=True)
     result = {group: [] for group in GROUPS}
@@ -71,6 +95,7 @@ def check_apt(refresh=True):
             continue
         group = classify_deb(package.name, [o.archive for o in package.candidate.origins])
         result[group].append(package.name + ' ' + package.candidate.version)
+    result.update(removals)
     return result
 
 
@@ -94,6 +119,22 @@ def rpm_names(output):
     return names
 
 
+def removals_rpm(output):
+    """Split 'name.arch version-release' lines of the packages dnf autoremove would remove."""
+    result = {group: set() for group in REMOVALS}
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        fields = line.split()
+        if len(fields) != 2 or not RPM_PACKAGE.fullmatch(fields[0]):
+            raise common.ZumError('Unexpected DNF output: ' + line.strip()[:200])
+        if RPM_KERNEL.match(fields[0].rsplit('.', 1)[0]):
+            result['old_kernels'].add(fields[1])
+        else:
+            result['autoremove'].add(fields[0])
+    return {group: sorted(result[group]) for group in REMOVALS}
+
+
 def check_dnf(refresh=True):
     if refresh:
         dnf('makecache', '--refresh')
@@ -103,8 +144,9 @@ def check_dnf(refresh=True):
     updates = rpm_names(dnf('repoquery', '--upgrades', '--latest-limit=1', '--qf', fmt))
     security = rpm_names(dnf('repoquery', '--upgrades', '--latest-limit=1', '--security', '--qf', fmt)) & updates
     kernel = {p for p in updates if RPM_KERNEL.match(p.rsplit('.', 1)[0])}
+    removals = removals_rpm(dnf('repoquery', '--unneeded', '--qf', '%{name}.%{arch} %{version}-%{release}\n'))
     return {'regular': sorted(updates - security - kernel), 'security': sorted(security - kernel),
-            'kernel': sorted(kernel)}
+            'kernel': sorted(kernel), **removals}
 
 
 # --- Reboot ---------------------------------------------------------------
@@ -185,19 +227,22 @@ def github_version(previous):
 def run(refresh=True, config=None):
     """Run a check, write /run/zum/state.json and packages.json, return the state."""
     config = common.effective(config or common.load_config())
-    previous = common.read_json(common.STATE, {}) or {}
+    # After a reboot only the saved copy is left. Without it a failed check would report 0 updates
+    # and close problems of packages that are still waiting.
+    previous = common.read_json(common.STATE) or common.read_json(common.SAVED) or {}
     state = {
         'zum_version': common.VERSION, 'version_code': common.version_code(),
         'communication': config['communication'], 'interval': config['interval'],
         'interval_seconds': common.interval_seconds(config['interval']),
         'regular': previous.get('regular', 0), 'security': previous.get('security', 0),
-        'kernel': previous.get('kernel', 0), 'reboot_required': 2, 'reboot_reason': '',
+        'kernel': previous.get('kernel', 0), 'autoremove': previous.get('autoremove', 0),
+        'old_kernels': previous.get('old_kernels', 0), 'reboot_required': 2, 'reboot_reason': '',
         'checked_at': previous.get('checked_at', 0), 'valid': 0, 'error': '',
     }
     try:
         kind = common.package_kind()
         packages = check_apt(refresh) if kind == 'deb' else check_dnf(refresh)
-        state.update({group: len(packages[group]) for group in GROUPS})
+        state.update({group: len(packages[group]) for group in GROUPS + REMOVALS})
         state['reboot_required'], state['reboot_reason'] = reboot_status(kind)
         state.update(valid=1, checked_at=int(time.time()))
         common.write_json(common.PACKAGES, packages)
@@ -212,4 +257,10 @@ def run(refresh=True, config=None):
         state['github_version'] = latest
     common.RUN.mkdir(mode=0o755, parents=True, exist_ok=True)
     common.write_json(common.STATE, state)
+    if state['valid']:
+        try:
+            common.SAVED.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            common.write_json(common.SAVED, state)
+        except OSError:  # e.g. a full disk: the report itself must still go out
+            pass
     return state

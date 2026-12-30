@@ -1,5 +1,6 @@
 """zum command line."""
 import os
+from pathlib import Path
 import sys
 import time
 
@@ -32,7 +33,8 @@ Service (checks on the interval, logs in the journal):
 """
 
 COLORS = {'regular': '94', 'security': '93', 'kernel': '38;5;208', 'reboot': '91', 'ok': '92', 'dim': '2'}
-TITLES = {'regular': 'Regular updates', 'security': 'Security updates', 'kernel': 'Kernel updates'}
+TITLES = {'regular': 'Regular updates', 'security': 'Security updates', 'kernel': 'Kernel updates',
+          'autoremove': 'Unused packages', 'old_kernels': 'Old kernels'}
 
 
 def color(text, name):
@@ -180,7 +182,8 @@ def run_check(refresh=True, cron=False, quiet=False):
     if quiet:
         pass
     elif state['valid']:
-        log(cron, 'Check OK: regular %(regular)s, security %(security)s, kernel %(kernel)s, reboot %(reboot_required)s' % state)
+        log(cron, 'Check OK: regular %(regular)s, security %(security)s, kernel %(kernel)s, '
+                  'unused packages %(autoremove)s, old kernels %(old_kernels)s, reboot %(reboot_required)s' % state)
     else:
         log(cron, 'Check FAILED: ' + state['error'])
     ok, message = zum_sender.publish(state)
@@ -254,6 +257,14 @@ def cmd_status(args):
         count = state.get(group, 0)
         total += count or 0
         print(color('%-18s %d' % (TITLES[group] + ':', count or 0), group))
+    removals = 0
+    for group in ('autoremove', 'old_kernels'):
+        count = state.get(group, 0) or 0
+        removals += count
+        line = '%-18s %d' % (TITLES[group] + ':', count)
+        print(color(line + ' to remove', 'regular') if count else line)
+    if removals:
+        print(color('Remove them with:  %s autoremove' % ('apt' if Path('/usr/bin/apt-get').exists() else 'dnf'), 'dim'))
     reboot = state.get('reboot_required', 2)
     if reboot == 1:
         print(color('Reboot required:   YES (%s)' % state.get('reboot_reason', ''), 'reboot'))

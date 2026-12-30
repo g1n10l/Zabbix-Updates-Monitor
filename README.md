@@ -1,6 +1,6 @@
 # Zabbix Updates Monitor (zum)
 
-zum checks which package updates are waiting on a Linux host and whether the host needs a reboot, and reports both to Zabbix. It counts regular, security and kernel updates separately. It never installs system updates; the only package it can upgrade is zum itself.
+zum checks which package updates are waiting on a Linux host and whether the host needs a reboot, and reports both to Zabbix. It counts regular, security and kernel updates separately, and also unused packages and old kernel versions that can be removed. It never installs system updates or removes packages; the only package it can upgrade is zum itself.
 
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -180,11 +180,13 @@ The templates are in [`template/`](template) and on every host in `/usr/share/zu
 | `Security updates to install N` | Warning | Security updates are waiting |
 | `Kernel updates to install N` | Average | Kernel packages are waiting |
 | `Reboot required` | High | The system asks for a reboot, or a newer kernel is installed than the one running |
+| `Unused packages to remove N` | Information | `apt autoremove` or `dnf autoremove` would remove packages |
+| `Old kernel versions to remove N` | Information | The same, for old kernels. `N` counts versions, not packages |
 | `Upgrade zum to X` | Warning | zum on the host is older than the template |
 | `Upgrade zum template to X` | Warning | The template is older than zum on the host |
 | `No updates check for longer than the interval + 24h` | Warning | The last successful check is too old |
 
-`N` is the total number of packages waiting in that group. Each group has at most one open problem per host. When the number changes, the old problem closes and, within about a minute, a new one opens with the new total. For example, if 2 regular updates are waiting and 3 more arrive, `Regular updates to install 2` is replaced by `Regular updates to install 5`. The age of the problem therefore starts again at every change, and each change can send notifications if your Zabbix actions are set up for these problems.
+`N` is the total number waiting in that group. Each group has at most one open problem per host. When the number changes, the old problem closes and, within about a minute, a new one opens with the new total. For example, if 2 regular updates are waiting and 3 more arrive, `Regular updates to install 2` is replaced by `Regular updates to install 5`. The age of the problem therefore starts again at every change, and each change can send notifications if your Zabbix actions are set up for these problems.
 
 ### Items
 
@@ -193,6 +195,8 @@ The master item `zum.raw` receives the whole state as JSON; the other items are 
 | Key | Content |
 |---|---|
 | `zum.regular`, `zum.security`, `zum.kernel` | Number of waiting packages |
+| `zum.autoremove` | Number of unused packages to remove |
+| `zum.old_kernels` | Number of old kernel versions to remove |
 | `zum.reboot` | 0 no, 1 required, 2 unknown |
 | `zum.reboot.reason` | Why a reboot is needed |
 | `zum.checked_at` | Time of the last successful check |
@@ -214,9 +218,11 @@ The master item `zum.raw` receives the whole state as JSON; the other items are 
 `zum.service` runs two kinds of checks:
 
 - **Full check**, once per interval: refreshes the repository metadata, then counts the updates.
-- **Refresh**, one minute after the service starts and one minute after packages change: counts again without downloading metadata on APT systems. DNF downloads it only if its cache has expired.
+- **Refresh**, right after a reboot, one minute after the service restarts and about 10 seconds after packages stop changing (for example after `apt upgrade` or `apt autoremove`): counts again without downloading metadata on APT systems. DNF downloads it only if its cache has expired.
 
-The state is kept in `/run/zum`, so it is lost at a reboot. A full check then runs about one minute after the service starts.
+The state is kept in `/run/zum`, so it is lost at a reboot. zum then counts the waiting packages and reports as soon as the service starts. In trap mode `Reboot required` and the update and removal problems with nothing left to install close at once. A full check follows about one minute later. In agent mode the problems close when the server next reads the host, within 5 minutes.
+
+If the state cannot be sent, for example because the network is not up yet, zum sends it again every 5 seconds for up to 10 minutes.
 
 ### Package groups
 
@@ -231,6 +237,15 @@ Each package is counted in one group only. Kernel takes precedence over security
 On APT systems the numbers match a planned `apt full-upgrade`, including new dependencies. On DNF systems they are the packages with a newer version available, so `dnf upgrade` may install more, such as new dependencies.
 
 A kernel security fix therefore appears under Kernel, not Security.
+
+### Unused packages and old kernels
+
+The numbers match what `apt autoremove` or `dnf autoremove` would remove. zum only reports them; it never removes anything.
+
+- **Unused packages** were installed as dependencies and nothing needs them any more.
+- **Old kernels** are counted by version, because one version is several packages (image, headers, modules). The running kernel and the previous one that APT keeps as a fallback are not counted. DNF removes old kernels itself when it installs a new one (`installonly_limit`), so on the Red Hat family this number is usually 0.
+
+After `apt autoremove`, zum counts again and the problem closes if nothing is left. Check the list before you run it: a package you use directly may be listed because it was installed as a dependency. `sudo apt-mark manual <package>` keeps it.
 
 ### Reboot detection
 
@@ -262,6 +277,7 @@ GitHub limits anonymous API requests per public IP address. If many hosts share 
 | `/etc/zum/zum.conf` | Configuration |
 | `/etc/zum/github-token` | Optional GitHub token |
 | `/run/zum/state.json` | Last state, as sent to Zabbix |
+| `/var/lib/zum/state.json` | Last good state, kept over a reboot: if the first check fails, the old numbers are reported instead of 0 |
 | `/run/zum/packages.json` | Names and versions of the waiting packages |
 | `/run/zum/sender.json` | Result of the last send (trap mode) |
 | `/etc/zabbix/zum-agent.conf` | `UserParameter` for the key `zum.raw` (agent mode) |

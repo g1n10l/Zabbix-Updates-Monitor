@@ -67,6 +67,8 @@ def template(kind):
              dependent(name, 'zum.regular', 'ZUM: regular updates', '$.regular'),
              dependent(name, 'zum.security', 'ZUM: security updates', '$.security'),
              dependent(name, 'zum.kernel', 'ZUM: kernel updates', '$.kernel'),
+             dependent(name, 'zum.autoremove', 'ZUM: unused packages to remove', '$.autoremove', default='0'),
+             dependent(name, 'zum.old_kernels', 'ZUM: old kernel versions to remove', '$.old_kernels', default='0'),
              dependent(name, 'zum.reboot', 'ZUM: reboot required', '$.reboot_required', valuemap='ZUM reboot'),
              dependent(name, 'zum.reboot.reason', 'ZUM: reboot reason', '$.reboot_reason', 'CHAR', history='30d'),
              dependent(name, 'zum.version', 'ZUM: version on host', '$.zum_version', 'CHAR'),
@@ -114,6 +116,14 @@ def template(kind):
                 'No updates check for longer than the interval + 24h', 'WARNING',
                 'The last successful check is older than the updates status interval plus {$ZUM.CHECK.GRACE}s. '
                 'Check systemctl status zum, zum status and journalctl -u zum.', 'Last check: {ITEM.LASTVALUE1}'),
+        trigger(name, 'autoremove', waiting('zum.autoremove'), 'Unused packages to remove',
+                'INFO', 'Packages installed as dependencies that nothing needs any more. Check the list, then run '
+                'apt autoremove (dnf autoremove).', 'Packages: {ITEM.LASTVALUE1}',
+                event_name='Unused packages to remove {ITEM.LASTVALUE1}'),
+        trigger(name, 'old_kernels', waiting('zum.old_kernels'), 'Old kernel versions to remove',
+                'INFO', 'Old kernel versions that the package system no longer keeps. Run apt autoremove '
+                '(dnf autoremove).', 'Versions: {ITEM.LASTVALUE1}',
+                event_name='Old kernel versions to remove {ITEM.LASTVALUE1}'),
     ]
     triggers[3]['expression'] = 'last(%szum.reboot)=1 and length(last(%szum.reboot.reason))>=0' % (t, t)
     # {ITEM.LASTVALUE2} = GitHub version, {ITEM.LASTVALUE3} = version on the host.

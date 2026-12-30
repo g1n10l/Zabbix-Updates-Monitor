@@ -48,7 +48,7 @@ echo 'zum installed. Configure: zum setup (or zum set ...); state: zum status'
 %preun
 if [ "$1" -eq 0 ]; then
     [ ! -d /run/systemd/system ] || systemctl disable --now zum.service >/dev/null 2>&1 || :
-    rm -rf /run/zum /usr/lib/zum/__pycache__
+    rm -rf /run/zum /var/lib/zum /usr/lib/zum/__pycache__
     restart=0
     for config in /etc/zabbix/zabbix_agentd.conf /etc/zabbix/zabbix_agent2.conf; do
         [ -f "$config" ] || continue
