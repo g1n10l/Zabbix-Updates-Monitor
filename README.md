@@ -1,7 +1,22 @@
 # Zabbix Updates Monitor (zum)
 
-zum checks which package updates are waiting on a Linux host and whether the host needs a reboot, and reports both to Zabbix. It counts regular, security and kernel updates separately, and also unused packages and old kernel versions that can be removed. It never installs system updates or removes packages; the only package it can upgrade is zum itself.
+**Monitor Linux package updates in Zabbix.** zum is a small service and a Zabbix template that show which servers have pending system updates, security updates or kernel updates, and which need a reboot. It works with APT on Debian and Ubuntu, and with DNF on RHEL, AlmaLinux and Rocky Linux.
 
+## What it is for
+
+Use zum if you look after several Linux servers and want Zabbix to alert you when one of them needs attention:
+
+- **Security updates** are waiting to be installed.
+- **Regular and kernel updates** are waiting, each counted separately.
+- **A reboot is required**, for example after a kernel update.
+- **Unused packages and old kernels** can be removed (`apt autoremove`, `dnf autoremove`).
+- **The update check itself** has stopped working on a host.
+
+Each host reports to the Zabbix server itself (trap mode, no Zabbix agent needed) or through the Zabbix agent. Checks are spread over time, so that many servers do not ask the repositories at the same moment.
+
+zum only reports. It never installs system updates or removes packages; the only package it can upgrade is zum itself.
+
+- [What it is for](#what-it-is-for)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Quick start](#quick-start)
