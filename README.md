@@ -14,6 +14,17 @@ Use zum if you look after several Linux servers and want Zabbix to alert you whe
 
 Each host reports to the Zabbix server itself (trap mode, no Zabbix agent needed) or through the Zabbix agent. Checks are spread over time, so that many servers do not ask the repositories at the same moment.
 
+In short, zum is for anyone looking for a way to:
+
+- monitor Linux updates with Zabbix
+- get a Zabbix alert for pending security updates
+- check apt updates in Zabbix (Debian, Ubuntu)
+- check dnf updates in Zabbix (RHEL, AlmaLinux, Rocky Linux)
+- get a Zabbix trigger when a Linux server needs a reboot
+- see the number of available package updates on every server
+- find old kernels and unused packages on Linux servers
+- monitor package updates without a Zabbix agent
+
 zum only reports. It never installs system updates or removes packages; the only package it can upgrade is zum itself.
 
 - [What it is for](#what-it-is-for)
